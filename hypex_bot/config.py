@@ -68,9 +68,9 @@ class Settings:
     state_file: Path = Path("data/state.json")
     log_level: str = "INFO"
 
-    def validate(self) -> None:
+    def validate(self, *, require_discord_token: bool = True) -> None:
         """Validate all required credentials, ranges, and provider options."""
-        if not self.discord_token or not self.discord_token.strip():
+        if require_discord_token and (not self.discord_token or not self.discord_token.strip()):
             raise ValueError("DISCORD_TOKEN is required and cannot be empty")
         if not self.x_username or not self.x_username.strip():
             raise ValueError("X_USERNAME is required and cannot be empty")
@@ -96,11 +96,13 @@ class Settings:
             )
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
-        """Load and validate Settings from an environment mapping."""
-        source = os.environ if env is None else env
-
-        discord_token = (source.get("DISCORD_TOKEN") or "").strip()
+    def _build_from_env(
+        cls,
+        source: Mapping[str, str],
+        *,
+        discord_token: str,
+        x_provider: str,
+    ) -> Settings:
         discord_channel_id = _parse_optional_int(
             source.get("DISCORD_CHANNEL_ID"), name="DISCORD_CHANNEL_ID"
         )
@@ -115,8 +117,6 @@ class Settings:
             x_username = raw_username.strip().lstrip("@")
 
         x_user_id = _optional_str(source.get("X_USER_ID"))
-        x_provider = (source.get("X_PROVIDER") or "twitterapi_io").strip().lower()
-
         twitterapi_io_key = _optional_str(source.get("TWITTERAPI_IO_KEY"))
         x_bearer_token = _optional_str(source.get("X_BEARER_TOKEN"))
         x_rss_url = _optional_str(source.get("X_RSS_URL"))
@@ -146,7 +146,7 @@ class Settings:
         raw_state_file = _optional_str(source.get("STATE_FILE")) or "data/state.json"
         log_level = (_optional_str(source.get("LOG_LEVEL")) or "INFO").upper()
 
-        settings = cls(
+        return cls(
             discord_token=discord_token,
             discord_channel_id=discord_channel_id,
             discord_guild_id=discord_guild_id,
@@ -165,5 +165,87 @@ class Settings:
             state_file=Path(raw_state_file),
             log_level=log_level,
         )
-        settings.validate()
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
+        """Load and validate Settings from an environment mapping."""
+        source = os.environ if env is None else env
+        discord_token = (source.get("DISCORD_TOKEN") or "").strip()
+        x_provider = (_optional_str(source.get("X_PROVIDER")) or "twitterapi_io").lower()
+        settings = cls._build_from_env(
+            source,
+            discord_token=discord_token,
+            x_provider=x_provider,
+        )
+        settings.validate(require_discord_token=True)
         return settings
+
+
+def detect_provider_from_env(env: Mapping[str, str]) -> str | None:
+    """Return explicit X_PROVIDER or infer it from whichever provider credential is set."""
+    explicit = _optional_str(env.get("X_PROVIDER"))
+    if explicit is not None:
+        return explicit.lower()
+    if _optional_str(env.get("TWITTERAPI_IO_KEY")):
+        return "twitterapi_io"
+    if _optional_str(env.get("X_BEARER_TOKEN")):
+        return "x_api"
+    if _optional_str(env.get("X_RSS_URL")):
+        return "rss"
+    return None
+
+
+def missing_webhook_secrets(env: Mapping[str, str]) -> list[str]:
+    """Return human-readable names of required webhook-mode secrets missing from env."""
+    missing: list[str] = []
+    if not _optional_str(env.get("DISCORD_WEBHOOK_URL")):
+        missing.append("DISCORD_WEBHOOK_URL")
+
+    provider = detect_provider_from_env(env)
+    if provider is None:
+        missing.append("TWITTERAPI_IO_KEY (or X_BEARER_TOKEN / X_RSS_URL)")
+    elif provider == "twitterapi_io" and not _optional_str(env.get("TWITTERAPI_IO_KEY")):
+        missing.append("TWITTERAPI_IO_KEY")
+    elif provider == "x_api" and not _optional_str(env.get("X_BEARER_TOKEN")):
+        missing.append("X_BEARER_TOKEN")
+    elif provider == "rss" and not _optional_str(env.get("X_RSS_URL")):
+        missing.append("X_RSS_URL")
+
+    return missing
+
+
+@dataclass(frozen=True)
+class WebhookConfig:
+    """Configuration for one-shot Discord webhook execution (GitHub Actions / cron)."""
+
+    webhook_url: str
+    webhook_username: str
+    settings: Settings
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> WebhookConfig:
+        """Load and validate WebhookConfig from an environment mapping."""
+        from hypex_bot.webhook import validate_webhook_url
+
+        source = os.environ if env is None else env
+        webhook_url = validate_webhook_url(_optional_str(source.get("DISCORD_WEBHOOK_URL")) or "")
+        provider = detect_provider_from_env(source)
+        if provider is None:
+            raise ValueError(
+                "No X data provider configured. Set TWITTERAPI_IO_KEY, "
+                "X_BEARER_TOKEN, or X_RSS_URL."
+            )
+
+        settings = Settings._build_from_env(
+            source,
+            discord_token="",
+            x_provider=provider,
+        )
+        settings.validate(require_discord_token=False)
+        webhook_username = _optional_str(source.get("WEBHOOK_USERNAME")) or "HYPEX Alerts"
+        return cls(
+            webhook_url=webhook_url,
+            webhook_username=webhook_username,
+            settings=settings,
+        )
+
