@@ -21,6 +21,7 @@ class Post:
     is_reply: bool = False
     is_quote: bool = False
     quoted_url: str | None = None
+    quoted_text: str | None = None
 
 
 class ProviderError(Exception):

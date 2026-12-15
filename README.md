@@ -59,9 +59,8 @@ This repository already includes [`.github/workflows/hypex-alerts.yml`](.github/
 ### Step 4: Test Immediately
 1. Open the **[Actions tab](https://github.com/DvTMs/Hypex-stalkbot/actions)** on GitHub.
 2. Click **HYPEX X Alerts** in the left sidebar.
-3. Click **Run workflow** -> check **`Send a test alert to Discord to verify your webhook`** -> click the green **Run workflow** button.
-   - Check **`Include a live @everyone ping in the test alert`** as well if you want to verify live `@everyone` notifications right away.
-4. Once the test message arrives in Discord, click **Run workflow** once more with both boxes unchecked (or wait ~5 minutes) so the workflow seeds the current `@HYPEX` baseline silently. Every new post after that will ping `@everyone`!
+3. Click **Run workflow**, choose **`send_latest_post`** (or **`send_test_alert`**) in the **Action to run** dropdown, leave **`Ping @everyone`** checked, and click the green **Run workflow** button.
+4. Your Discord channel will immediately receive the alert with the post content and an `@everyone` ping! After that, GitHub Actions will automatically check `@HYPEX` every ~5 minutes and ping `@everyone` whenever HYPEX posts something new.
 
 ### Optional GitHub Repository Variables
 Under **Settings -> Secrets and variables -> Actions -> Variables**, you can optionally customize:
@@ -131,9 +130,10 @@ docker compose up -d --build
 
 ## Troubleshooting
 
-- **`@everyone` shows up as plain text and doesn't ping anyone**:
-  - In **Webhook mode**, make sure `PING_TARGET` is `@everyone` and channel permissions don't suppress `@everyone` pings for webhooks (Webhooks respect **Mention `@everyone`, `@here`, and All Roles** on `@everyone` or channel permissions).
-  - In **Full Bot mode**, verify the bot has **Mention `@everyone`, `@here`, and All Roles** enabled in both Server Roles and Channel Permissions.
+- **`@everyone` shows up in the message but doesn't trigger a ping/notification sound**:
+  - **Discord Notification Settings**: Right-click your Discord server icon -> **Notification Settings** and make sure **"Suppress `@everyone` and `@here`"** is turned **OFF** (also check that the channel isn't muted and your status isn't Do Not Disturb).
+  - **In Webhook mode**: Make sure `PING_TARGET` is `@everyone` and channel permissions allow `@everyone` mentions.
+  - **In Full Bot mode**: Verify the bot has **Mention `@everyone`, `@here`, and All Roles** enabled in both Server Roles and Channel Permissions.
 - **GitHub Actions workflow skipped with a missing secrets warning**:
   - Add `DISCORD_WEBHOOK_URL` and your X key (`TWITTERAPI_IO_KEY`, `X_BEARER_TOKEN`, or `X_RSS_URL`) at **Settings -> Secrets and variables -> Actions**.
 - **No alert appeared for a reply or repost**:

@@ -12,10 +12,9 @@ from hypex_bot.text_utils import (
     ROLE_MENTION_RE,
     USER_MENTION_RE,
     X_BRAND_COLOR,
-    action_label,
+    format_post_content,
+    format_quoted_field,
     normalize_ping_target,
-    truncate_text,
-    video_unfurl_url,
 )
 
 _ALLOWED_WEBHOOK_HOSTS = frozenset(
@@ -54,10 +53,14 @@ def build_webhook_payload(
     """Format an X post as a Discord webhook JSON payload."""
     normalized_ping = normalize_ping_target(ping_target)
     allowed_mentions = build_webhook_allowed_mentions(normalized_ping)
-    prefix = f"{normalized_ping} " if normalized_ping else ""
-    action = action_label(post)
+    is_video_unfurl = bool(post.has_video and use_fxtwitter_for_video)
 
     payload: dict[str, Any] = {
+        "content": format_post_content(
+            post,
+            normalized_ping,
+            include_video_url=is_video_unfurl,
+        ),
         "allowed_mentions": allowed_mentions,
     }
     if webhook_username and webhook_username.strip():
@@ -65,12 +68,8 @@ def build_webhook_payload(
     if post.author_avatar:
         payload["avatar_url"] = post.author_avatar
 
-    if post.has_video and use_fxtwitter_for_video:
-        video_url = video_unfurl_url(post)
-        payload["content"] = f"{prefix}**@{post.author_handle}** {action}!\n{video_url}"
+    if is_video_unfurl:
         return payload
-
-    payload["content"] = f"{prefix}**@{post.author_handle}** {action}!"
 
     author_display = (
         f"{post.author_name} (@{post.author_handle})"
@@ -85,27 +84,33 @@ def build_webhook_payload(
         author_obj["icon_url"] = post.author_avatar
 
     embed: dict[str, Any] = {
-        "title": f"New post from @{post.author_handle}",
+        "title": "View post on X",
         "url": post.url,
         "color": X_BRAND_COLOR,
         "author": author_obj,
         "footer": {"text": "X (Twitter) • Hypex Stalkbot"},
     }
-    if post.text:
-        embed["description"] = truncate_text(post.text)
     if post.created_at is not None:
-        dt = post.created_at if post.created_at.tzinfo is not None else post.created_at.replace(
-            tzinfo=UTC
+        dt = (
+            post.created_at
+            if post.created_at.tzinfo is not None
+            else post.created_at.replace(tzinfo=UTC)
         )
         embed["timestamp"] = dt.astimezone(UTC).isoformat().replace("+00:00", "Z")
     if post.media_urls:
         embed["image"] = {"url": post.media_urls[0]}
-    if post.quoted_url:
+
+    quoted_value = format_quoted_field(post.quoted_text, post.quoted_url)
+    if quoted_value:
         embed["fields"] = [
-            {"name": "Quoted Post", "value": post.quoted_url, "inline": False},
+            {"name": "Quoted Post", "value": quoted_value, "inline": False},
         ]
 
-    payload["embeds"] = [embed]
+    embeds: list[dict[str, Any]] = [embed]
+    for extra_image in post.media_urls[1:4]:
+        embeds.append({"url": post.url, "image": {"url": extra_image}})
+
+    payload["embeds"] = embeds
     return payload
 
 

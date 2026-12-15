@@ -5,16 +5,20 @@ on:
     - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
-      send_test_alert:
-        description: "Send a test alert to Discord to verify your webhook"
+      mode:
+        description: "Action to run"
+        type: choice
+        required: true
+        default: check_new_posts
+        options:
+          - check_new_posts
+          - send_latest_post
+          - send_test_alert
+      ping_everyone:
+        description: "Ping @everyone (applies to send_latest_post and send_test_alert)"
         type: boolean
         required: false
-        default: false
-      test_ping_everyone:
-        description: "Include a live @everyone ping in the test alert (requires send_test_alert)"
-        type: boolean
-        required: false
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -42,7 +46,7 @@ jobs:
         run: pip install -r requirements-webhook.txt
 
       - name: Restore state cache
-        if: ${{ inputs.send_test_alert != true }}
+        if: ${{ github.event_name == 'schedule' || inputs.mode == 'check_new_posts' }}
         uses: actions/cache/restore@v4
         with:
           path: data/state.json
@@ -67,12 +71,18 @@ jobs:
           LOG_LEVEL: ${{ vars.LOG_LEVEL || 'INFO' }}
           STATE_FILE: data/state.json
           GITHUB_EVENT_NAME: ${{ github.event_name }}
-          SEND_TEST_ALERT: ${{ inputs.send_test_alert }}
-          TEST_PING_EVERYONE: ${{ inputs.test_ping_everyone }}
+          WORKFLOW_MODE: ${{ inputs.mode || 'check_new_posts' }}
+          PING_EVERYONE: ${{ inputs.ping_everyone }}
         run: |
-          if [ "$SEND_TEST_ALERT" = "true" ]; then
-            if [ "$TEST_PING_EVERYONE" = "true" ]; then
-              python webhook_runner.py --test --test-ping
+          if [ "$WORKFLOW_MODE" = "send_latest_post" ]; then
+            if [ "$PING_EVERYONE" = "false" ]; then
+              python webhook_runner.py --latest --no-ping
+            else
+              python webhook_runner.py --latest
+            fi
+          elif [ "$WORKFLOW_MODE" = "send_test_alert" ]; then
+            if [ "$PING_EVERYONE" = "false" ]; then
+              python webhook_runner.py --test --no-ping
             else
               python webhook_runner.py --test
             fi
@@ -81,7 +91,7 @@ jobs:
           fi
 
       - name: Save state cache
-        if: ${{ always() && inputs.send_test_alert != true && hashFiles('data/state.json') != '' }}
+        if: ${{ always() && (github.event_name == 'schedule' || inputs.mode == 'check_new_posts') && hashFiles('data/state.json') != '' }}
         uses: actions/cache/save@v4
         with:
           path: data/state.json

@@ -20,39 +20,59 @@ from webhook_runner import run_once
 _FAKE_WEBHOOK = "https://discord.com/api/webhooks/1234567890/super-secret-webhook-token"
 
 
-def test_build_webhook_payload_mentions_and_embed() -> None:
+def test_build_webhook_payload_mentions_content_gallery_and_quoted_text() -> None:
     post = Post(
         id="1900000000000000001",
         url="https://x.com/HYPEX/status/1900000000000000001",
         author_handle="HYPEX",
         author_name="HYPEX",
         author_avatar="https://pbs.twimg.com/avatar.png",
-        text="X" * 4500,
+        text="Ping @everyone in body? " + ("X" * 2500),
         created_at=datetime(2026, 12, 15, 8, 0, tzinfo=UTC),
-        media_urls=("https://pbs.twimg.com/img.png",),
+        media_urls=(
+            "https://pbs.twimg.com/img1.png",
+            "https://pbs.twimg.com/img2.png",
+            "https://pbs.twimg.com/img3.png",
+            "https://pbs.twimg.com/img4.png",
+            "https://pbs.twimg.com/img5.png",
+        ),
         is_quote=True,
         quoted_url="https://x.com/Fortnite/status/1899999999999999999",
+        quoted_text="Official teaser text!",
     )
 
     payload = build_webhook_payload(post, "@everyone")
-    assert payload["content"] == "@everyone **@HYPEX** quoted a post on X!"
+    assert payload["content"].startswith("@everyone **@HYPEX** quoted a post on X!\n\n")
+    assert "@\u200beveryone in body?" in payload["content"]
+    assert len(payload["content"]) == 2000
+    assert payload["content"].endswith("...")
     assert payload["allowed_mentions"] == {"parse": ["everyone"]}
     assert payload["username"] == "HYPEX Alerts"
     assert payload["avatar_url"] == "https://pbs.twimg.com/avatar.png"
-    assert len(payload["embeds"]) == 1
+
+    assert len(payload["embeds"]) == 4
     embed = payload["embeds"][0]
-    assert embed["title"] == "New post from @HYPEX"
+    assert embed["title"] == "View post on X"
     assert embed["timestamp"] == "2026-12-15T08:00:00Z"
-    assert len(embed["description"]) == 4000
-    assert embed["description"].endswith("...")
-    assert embed["image"] == {"url": "https://pbs.twimg.com/img.png"}
+    assert embed["image"] == {"url": "https://pbs.twimg.com/img1.png"}
     assert embed["fields"] == [
         {
             "name": "Quoted Post",
-            "value": "https://x.com/Fortnite/status/1899999999999999999",
+            "value": (
+                "Official teaser text!\n\n"
+                "[Open quoted post](https://x.com/Fortnite/status/1899999999999999999)"
+            ),
             "inline": False,
         }
     ]
+    assert payload["embeds"][1] == {
+        "url": post.url,
+        "image": {"url": "https://pbs.twimg.com/img2.png"},
+    }
+    assert payload["embeds"][3] == {
+        "url": post.url,
+        "image": {"url": "https://pbs.twimg.com/img4.png"},
+    }
 
     role_payload = build_webhook_payload(post, "987654321")
     assert role_payload["content"].startswith("<@&987654321> **@HYPEX**")
@@ -63,7 +83,7 @@ def test_build_webhook_payload_mentions_and_embed() -> None:
     assert silent_payload["allowed_mentions"] == {"parse": []}
 
 
-def test_build_webhook_payload_video_uses_fxtwitter_without_embeds() -> None:
+def test_build_webhook_payload_video_uses_fxtwitter_with_post_text() -> None:
     post = Post(
         id="1900000000000000002",
         url="https://x.com/HYPEX/status/1900000000000000002",
@@ -78,7 +98,11 @@ def test_build_webhook_payload_video_uses_fxtwitter_without_embeds() -> None:
     payload = build_webhook_payload(post, "@everyone", use_fxtwitter_for_video=True)
     assert "embeds" not in payload
     assert payload["allowed_mentions"] == {"parse": ["everyone"]}
-    assert "https://fxtwitter.com/HYPEX/status/1900000000000000002" in payload["content"]
+    assert payload["content"] == (
+        "@everyone **@HYPEX** just posted on X!\n\n"
+        "New gameplay clip!\n"
+        "https://fxtwitter.com/HYPEX/status/1900000000000000002"
+    )
 
 
 def test_validate_webhook_url_accepts_discord_and_rejects_others() -> None:
@@ -203,17 +227,27 @@ async def test_webhook_runner_missing_secrets_and_test_mode(tmp_path: Path) -> N
             test_ping=True,
             client=client,
         )
+        rc_standalone_test_ping = await run_once(
+            {
+                "DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK,
+                "STATE_FILE": str(state_path),
+            },
+            test_ping=True,
+            client=client,
+        )
 
     assert rc_silent == 0
     assert rc_ping == 0
+    assert rc_standalone_test_ping == 0
     assert not state_path.exists()
-    assert len(captured) == 2
+    assert len(captured) == 3
     assert captured[0]["allowed_mentions"] == {"parse": []}
     assert captured[1]["allowed_mentions"] == {"parse": ["everyone"]}
     assert str(captured[1]["content"]).startswith("@everyone ")
+    assert captured[2]["allowed_mentions"] == {"parse": ["everyone"]}
 
 
-async def test_webhook_runner_full_seed_then_notify_lifecycle(tmp_path: Path) -> None:
+async def test_webhook_runner_latest_mode_and_full_lifecycle(tmp_path: Path) -> None:
     state_path = tmp_path / "data" / "state.json"
     webhook_posts: list[dict[str, object]] = []
 
@@ -229,7 +263,7 @@ async def test_webhook_runner_full_seed_then_notify_lifecycle(tmp_path: Path) ->
                                 {
                                     "id": "5000",
                                     "url": "https://x.com/HYPEX/status/5000",
-                                    "text": "Baseline tweet",
+                                    "text": "Baseline tweet with actual news!",
                                     "createdAt": "Tue Dec 15 07:00:00 +0000 2026",
                                     "author": {"userName": "HYPEX", "name": "HYPEX"},
                                 }
@@ -265,17 +299,33 @@ async def test_webhook_runner_full_seed_then_notify_lifecycle(tmp_path: Path) ->
     }
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        # Run 1: Seeds baseline silently (0 Discord webhook requests)
+        # Latest mode sends real latest post immediately (with ping and without touching state)
+        rc_latest_ping = await run_once(env, latest_mode=True, ping_enabled=True, client=client)
+        rc_latest_silent = await run_once(env, latest_mode=True, ping_enabled=False, client=client)
+        assert rc_latest_ping == 0
+        assert rc_latest_silent == 0
+        assert not state_path.exists()
+        assert len(webhook_posts) == 2
+        assert webhook_posts[0]["allowed_mentions"] == {"parse": ["everyone"]}
+        assert "Baseline tweet with actual news!" in str(webhook_posts[0]["content"])
+        assert webhook_posts[1]["allowed_mentions"] == {"parse": []}
+        assert "Baseline tweet with actual news!" in str(webhook_posts[1]["content"])
+
+        webhook_posts.clear()
+
+        # Run 1 (normal poll): Seeds baseline silently (0 Discord webhook requests)
         rc1 = await run_once(env, client=client)
         assert rc1 == 0
         assert len(webhook_posts) == 0
 
-        # Run 2: Finds new post 5001 and pings @everyone via webhook
+        # Run 2 (normal poll): Finds new post 5001 and pings @everyone with post text
         rc2 = await run_once(env, client=client)
         assert rc2 == 0
         assert len(webhook_posts) == 1
         assert webhook_posts[0]["allowed_mentions"] == {"parse": ["everyone"]}
-        assert str(webhook_posts[0]["content"]).startswith("@everyone **@HYPEX** just posted on X!")
+        assert str(webhook_posts[0]["content"]) == (
+            "@everyone **@HYPEX** just posted on X!\n\nBrand new Fortnite leak!"
+        )
 
     saved_state = json.loads(state_path.read_text(encoding="utf-8"))
     assert saved_state["initialized"] is True

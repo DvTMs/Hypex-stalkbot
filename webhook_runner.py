@@ -16,6 +16,7 @@ from hypex_bot.config import WebhookConfig, missing_webhook_secrets
 from hypex_bot.models import Post, ProviderAuthError, ProviderError, RateLimitError
 from hypex_bot.providers import create_provider
 from hypex_bot.state import StateStore
+from hypex_bot.text_utils import normalize_ping_target
 from hypex_bot.watcher import PostWatcher
 from hypex_bot.webhook import (
     WebhookDeliveryError,
@@ -54,15 +55,30 @@ async def _http_client_ctx(client: httpx.AsyncClient | None):
         yield managed
 
 
+def _newest_sort_key(post: Post) -> tuple[int, float | int, str]:
+    if post.id.isdigit():
+        return (1, int(post.id), post.id)
+    if post.created_at is not None:
+        return (0, post.created_at.timestamp(), post.id)
+    return (0, 0, post.id)
+
+
 async def run_once(
     env: Mapping[str, str] | None = None,
     *,
     test_mode: bool = False,
-    test_ping: bool = False,
+    latest_mode: bool = False,
+    ping_enabled: bool = True,
+    test_ping: bool | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> int:
-    """Execute one poll-and-notify cycle (or send a test alert)."""
+    """Execute one poll-and-notify cycle, send the latest post, or send a test alert."""
     source = os.environ if env is None else env
+
+    if test_ping is not None:
+        ping_enabled = test_ping
+        if test_ping and not test_mode and not latest_mode:
+            test_mode = True
 
     if test_mode:
         raw_webhook = (source.get("DISCORD_WEBHOOK_URL") or "").strip()
@@ -91,7 +107,7 @@ async def run_once(
             "HYPEX Alerts"
         )
         raw_ping = (source.get("PING_TARGET") or "@everyone").strip() or "@everyone"
-        ping_target = raw_ping if test_ping else ""
+        ping_target = raw_ping if ping_enabled else ""
         use_fx = (source.get("USE_FXTWITTER_FOR_VIDEO") or "true").strip().lower() in {
             "1",
             "true",
@@ -124,7 +140,8 @@ async def run_once(
             logger.error("%s", exc)
             return 1
 
-        logger.info("Sent test webhook alert (live_ping=%s).", test_ping)
+        ping_label = normalize_ping_target(ping_target) or "none"
+        logger.info("Sent test webhook alert (ping=%r).", ping_label)
         return 0
 
     missing = missing_webhook_secrets(source)
@@ -155,6 +172,43 @@ async def run_once(
     try:
         async with _http_client_ctx(client) as http_client:
             provider = create_provider(settings, state, http_client)
+
+            if latest_mode:
+                posts = await provider.fetch_latest(
+                    settings.x_username,
+                    include_replies=settings.include_replies,
+                    include_retweets=settings.include_retweets,
+                )
+                if not posts and (not settings.include_replies or not settings.include_retweets):
+                    posts = await provider.fetch_latest(
+                        settings.x_username,
+                        include_replies=True,
+                        include_retweets=True,
+                    )
+                if not posts:
+                    msg = f"No posts returned for @{settings.x_username}."
+                    _emit_github_annotation("warning", msg, source)
+                    logger.warning(msg)
+                    return 1
+
+                latest_post = max(posts, key=_newest_sort_key)
+                effective_ping = settings.ping_target if ping_enabled else ""
+                payload = build_webhook_payload(
+                    latest_post,
+                    effective_ping,
+                    use_fxtwitter_for_video=settings.use_fxtwitter_for_video,
+                    webhook_username=config.webhook_username,
+                )
+                await send_webhook_notification(http_client, config.webhook_url, payload)
+                ping_label = normalize_ping_target(effective_ping) or "none"
+                logger.info(
+                    "Sent latest @%s post %s to Discord (ping=%r).",
+                    latest_post.author_handle,
+                    latest_post.id,
+                    ping_label,
+                )
+                return 0
+
             watcher = PostWatcher(settings, state, provider)
             result = await watcher.poll(force=True)
 
@@ -169,6 +223,7 @@ async def run_once(
                 )
                 return 0
 
+            ping_label = normalize_ping_target(settings.ping_target) or "none"
             for idx, post in enumerate(result.posts_to_send):
                 payload = build_webhook_payload(
                     post,
@@ -178,7 +233,12 @@ async def run_once(
                 )
                 await send_webhook_notification(http_client, config.webhook_url, payload)
                 watcher.mark_delivered(post)
-                logger.info("Sent webhook alert for @%s post %s", post.author_handle, post.id)
+                logger.info(
+                    "Sent webhook alert for @%s post %s (ping=%r).",
+                    post.author_handle,
+                    post.id,
+                    ping_label,
+                )
                 if idx < len(result.posts_to_send) - 1:
                     await asyncio.sleep(1.5)
 
@@ -208,9 +268,19 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Send a sample alert to DISCORD_WEBHOOK_URL without touching state.json.",
     )
     parser.add_argument(
+        "--latest",
+        action="store_true",
+        help="Fetch @HYPEX's latest post and send it to Discord right now without resetting state.",
+    )
+    parser.add_argument(
+        "--no-ping",
+        action="store_true",
+        help="Suppress PING_TARGET (@everyone) when running --test or --latest.",
+    )
+    parser.add_argument(
         "--test-ping",
         action="store_true",
-        help="When paired with --test, include live PING_TARGET (@everyone) in the test alert.",
+        help="Backwards-compatible alias that forces --test with live PING_TARGET enabled.",
     )
     return parser.parse_args(argv)
 
@@ -219,10 +289,16 @@ def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     args = _parse_args(argv)
     configure_logging(os.environ.get("LOG_LEVEL", "INFO"))
+
+    test_mode = bool(args.test or args.test_ping)
+    latest_mode = bool(args.latest and not test_mode)
+    ping_enabled = True if args.test_ping and not args.no_ping else not args.no_ping
+
     return asyncio.run(
         run_once(
-            test_mode=args.test,
-            test_ping=args.test_ping,
+            test_mode=test_mode,
+            latest_mode=latest_mode,
+            ping_enabled=ping_enabled,
         )
     )
 

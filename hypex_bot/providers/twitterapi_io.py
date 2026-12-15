@@ -69,6 +69,52 @@ def _extract_media(raw: dict[str, Any]) -> tuple[tuple[str, ...], bool]:
     return tuple(urls), has_video
 
 
+def _clean_tweet_text(raw_text: str, raw: dict[str, Any]) -> str:
+    text = raw_text
+    entities = raw.get("entities") if isinstance(raw.get("entities"), dict) else {}
+
+    media_short_urls: set[str] = set()
+    ext = raw.get("extendedEntities")
+    media_sources: list[Any] = []
+    if isinstance(ext, dict) and isinstance(ext.get("media"), list):
+        media_sources.extend(ext["media"])
+    if isinstance(raw.get("media"), list):
+        media_sources.extend(raw["media"])
+    if isinstance(entities.get("media"), list):
+        media_sources.extend(entities["media"])
+    for item in media_sources:
+        if isinstance(item, dict):
+            murl = item.get("url")
+            if isinstance(murl, str) and murl:
+                media_short_urls.add(murl)
+
+    url_entities = entities.get("urls")
+    if isinstance(url_entities, list):
+        for url_obj in url_entities:
+            if not isinstance(url_obj, dict):
+                continue
+            short_url = url_obj.get("url")
+            expanded_url = url_obj.get("expanded_url")
+            if (
+                isinstance(short_url, str)
+                and short_url
+                and short_url not in media_short_urls
+                and isinstance(expanded_url, str)
+                and expanded_url
+            ):
+                text = text.replace(short_url, expanded_url)
+
+    for murl in media_short_urls:
+        text = text.replace(murl, "")
+
+    text = html.unescape(text)
+    lines = [line.rstrip() for line in text.splitlines()]
+    cleaned = "\n".join(lines).strip()
+    while "\n\n\n" in cleaned:
+        cleaned = cleaned.replace("\n\n\n", "\n\n")
+    return cleaned
+
+
 def _parse_tweet(raw: dict[str, Any], fallback_username: str) -> Post | None:
     post_id = str(raw.get("id") or "").strip()
     if not post_id:
@@ -81,28 +127,38 @@ def _parse_tweet(raw: dict[str, Any], fallback_username: str) -> Post | None:
     avatar = str(avatar_raw) if isinstance(avatar_raw, str) and avatar_raw else None
 
     url_raw = raw.get("url")
-    url = str(url_raw) if isinstance(url_raw, str) and url_raw else f"https://x.com/{handle}/status/{post_id}"
+    url = (
+        str(url_raw)
+        if isinstance(url_raw, str) and url_raw
+        else f"https://x.com/{handle}/status/{post_id}"
+    )
 
-    retweeted = raw.get("retweeted_tweet") if isinstance(raw.get("retweeted_tweet"), dict) else None
+    retweeted = (
+        raw.get("retweeted_tweet")
+        if isinstance(raw.get("retweeted_tweet"), dict)
+        else None
+    )
     raw_text = str(raw.get("text") or "")
     is_retweet = retweeted is not None or raw_text.startswith("RT @")
 
     if retweeted is not None:
-        rt_text = str(retweeted.get("text") or raw_text)
-        rt_author = retweeted.get("author") if isinstance(retweeted.get("author"), dict) else {}
+        rt_text = _clean_tweet_text(str(retweeted.get("text") or raw_text), retweeted)
+        rt_author = (
+            retweeted.get("author")
+            if isinstance(retweeted.get("author"), dict)
+            else {}
+        )
         rt_handle = str(rt_author.get("userName") or "").strip().lstrip("@")
         text = f"RT @{rt_handle}: {rt_text}" if rt_handle else rt_text
     else:
-        text = raw_text
-    text = html.unescape(text)
+        text = _clean_tweet_text(raw_text, raw)
 
-    is_reply = bool(
-        raw.get("isReply") or raw.get("inReplyToId") or raw.get("inReplyToUsername")
-    )
+    is_reply = bool(raw.get("isReply") or raw.get("inReplyToId"))
 
     quoted = raw.get("quoted_tweet") if isinstance(raw.get("quoted_tweet"), dict) else None
     is_quote = quoted is not None
     quoted_url: str | None = None
+    quoted_text: str | None = None
     if quoted is not None:
         q_url = quoted.get("url")
         if isinstance(q_url, str) and q_url:
@@ -113,6 +169,9 @@ def _parse_tweet(raw: dict[str, Any], fallback_username: str) -> Post | None:
             q_handle = str(q_author.get("userName") or "i").strip().lstrip("@")
             if q_id:
                 quoted_url = f"https://x.com/{q_handle}/status/{q_id}"
+        q_cleaned = _clean_tweet_text(str(quoted.get("text") or ""), quoted)
+        if q_cleaned:
+            quoted_text = q_cleaned
 
     media_urls, has_video = _extract_media(raw)
     if not media_urls and not has_video and retweeted is not None:
@@ -132,6 +191,7 @@ def _parse_tweet(raw: dict[str, Any], fallback_username: str) -> Post | None:
         is_reply=is_reply,
         is_quote=is_quote,
         quoted_url=quoted_url,
+        quoted_text=quoted_text,
     )
 
 

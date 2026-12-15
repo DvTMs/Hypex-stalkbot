@@ -265,7 +265,13 @@ class HypexGroup(app_commands.Group):
         )
 
         try:
-            if payload.embed is not None:
+            if payload.embeds:
+                await channel.send(
+                    content=payload.content,
+                    embeds=list(payload.embeds),
+                    allowed_mentions=payload.allowed_mentions,
+                )
+            elif payload.embed is not None:
                 await channel.send(
                     content=payload.content,
                     embed=payload.embed,
@@ -430,7 +436,13 @@ class HypexStalkBot(commands.Bot):
                     use_fxtwitter_for_video=self.settings.use_fxtwitter_for_video,
                 )
                 try:
-                    if payload.embed is not None:
+                    if payload.embeds:
+                        await channel.send(
+                            content=payload.content,
+                            embeds=list(payload.embeds),
+                            allowed_mentions=payload.allowed_mentions,
+                        )
+                    elif payload.embed is not None:
                         await channel.send(
                             content=payload.content,
                             embed=payload.embed,

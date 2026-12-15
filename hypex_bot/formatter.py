@@ -9,10 +9,9 @@ from hypex_bot.text_utils import (
     ROLE_MENTION_RE,
     USER_MENTION_RE,
     X_BRAND_COLOR,
-    action_label,
+    format_post_content,
+    format_quoted_field,
     normalize_ping_target,
-    truncate_text,
-    video_unfurl_url,
 )
 
 __all__ = [
@@ -30,6 +29,7 @@ class NotificationPayload:
     content: str
     embed: discord.Embed | None
     allowed_mentions: discord.AllowedMentions
+    embeds: tuple[discord.Embed, ...] = ()
 
 
 def build_allowed_mentions(ping_target: str) -> discord.AllowedMentions:
@@ -52,25 +52,24 @@ def build_notification(
     """Format an X post into a Discord message with AllowedMentions and embed/video unfurl."""
     normalized_ping = normalize_ping_target(ping_target)
     allowed_mentions = build_allowed_mentions(normalized_ping)
-    prefix = f"{normalized_ping} " if normalized_ping else ""
-    action = action_label(post)
+    is_video_unfurl = bool(post.has_video and use_fxtwitter_for_video)
+    content = format_post_content(
+        post,
+        normalized_ping,
+        include_video_url=is_video_unfurl,
+    )
 
-    if post.has_video and use_fxtwitter_for_video:
-        video_url = video_unfurl_url(post)
-        content = f"{prefix}**@{post.author_handle}** {action}!\n{video_url}"
+    if is_video_unfurl:
         return NotificationPayload(
             content=content,
             embed=None,
             allowed_mentions=allowed_mentions,
+            embeds=(),
         )
 
-    content = f"{prefix}**@{post.author_handle}** {action}!"
-    description = truncate_text(post.text) if post.text else None
-
     embed = discord.Embed(
-        title=f"New post from @{post.author_handle}",
+        title="View post on X",
         url=post.url,
-        description=description,
         color=X_BRAND_COLOR,
         timestamp=post.created_at,
     )
@@ -87,13 +86,21 @@ def build_notification(
     if post.media_urls:
         embed.set_image(url=post.media_urls[0])
 
-    if post.quoted_url:
-        embed.add_field(name="Quoted Post", value=post.quoted_url, inline=False)
+    quoted_value = format_quoted_field(post.quoted_text, post.quoted_url)
+    if quoted_value:
+        embed.add_field(name="Quoted Post", value=quoted_value, inline=False)
 
     embed.set_footer(text="X (Twitter) • Hypex Stalkbot")
+
+    embeds_list = [embed]
+    for extra_image in post.media_urls[1:4]:
+        extra_embed = discord.Embed(url=post.url)
+        extra_embed.set_image(url=extra_image)
+        embeds_list.append(extra_embed)
 
     return NotificationPayload(
         content=content,
         embed=embed,
         allowed_mentions=allowed_mentions,
+        embeds=tuple(embeds_list),
     )

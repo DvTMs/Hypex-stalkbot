@@ -183,9 +183,30 @@ class OfficialXApiProvider(XProvider):
             note_tweet = item.get("note_tweet")
             if isinstance(note_tweet, dict) and isinstance(note_tweet.get("text"), str):
                 raw_text = note_tweet["text"]
+                entities = (
+                    note_tweet.get("entities")
+                    if isinstance(note_tweet.get("entities"), dict)
+                    else item.get("entities")
+                )
             else:
                 raw_text = str(item.get("text") or "")
-            text = html.unescape(raw_text)
+                entities = item.get("entities")
+
+            if isinstance(entities, dict) and isinstance(entities.get("urls"), list):
+                for url_obj in entities["urls"]:
+                    if not isinstance(url_obj, dict):
+                        continue
+                    short_url = url_obj.get("url")
+                    expanded_url = url_obj.get("expanded_url")
+                    if not isinstance(short_url, str) or not short_url:
+                        continue
+                    if url_obj.get("media_key"):
+                        raw_text = raw_text.replace(short_url, "")
+                    elif isinstance(expanded_url, str) and expanded_url:
+                        raw_text = raw_text.replace(short_url, expanded_url)
+
+            lines = [line.rstrip() for line in html.unescape(raw_text).splitlines()]
+            text = "\n".join(lines).strip()
 
             ref_tweets = item.get("referenced_tweets")
             refs = ref_tweets if isinstance(ref_tweets, list) else []

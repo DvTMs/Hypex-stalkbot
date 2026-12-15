@@ -309,3 +309,75 @@ async def test_rss_provider_parses_rss2_and_atom() -> None:
         assert posts[0].url == "https://x.com/HYPEX/status/6001"
         assert posts[0].has_video is True
         assert posts[0].text == "Video teaser"
+
+
+async def test_twitterapi_io_cleans_urls_quoted_text_and_reply_flags() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "tweets": [
+                        {
+                            "id": "7001",
+                            "url": "https://x.com/HYPEX/status/7001",
+                            "text": (
+                                "Patch notes: https://t.co/link1 https://t.co/pic1"
+                            ),
+                            "isReply": False,
+                            "inReplyToId": None,
+                            "inReplyToUsername": "Fortnite",
+                            "author": {"userName": "HYPEX", "name": "HYPEX"},
+                            "entities": {
+                                "urls": [
+                                    {
+                                        "url": "https://t.co/link1",
+                                        "expanded_url": "https://fortnite.com/news",
+                                    }
+                                ]
+                            },
+                            "extendedEntities": {
+                                "media": [
+                                    {
+                                        "type": "photo",
+                                        "url": "https://t.co/pic1",
+                                        "media_url_https": "https://pbs.twimg.com/p1.jpg",
+                                    },
+                                    {
+                                        "type": "photo",
+                                        "url": "https://t.co/pic1",
+                                        "media_url_https": "https://pbs.twimg.com/p2.jpg",
+                                    },
+                                ]
+                            },
+                            "quoted_tweet": {
+                                "id": "7000",
+                                "url": "https://x.com/Fortnite/status/7000",
+                                "text": "Season launch details &amp; more https://t.co/qpic",
+                                "author": {"userName": "Fortnite"},
+                                "extendedEntities": {
+                                    "media": [{"url": "https://t.co/qpic"}]
+                                },
+                            },
+                        }
+                    ]
+                },
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = TwitterApiIoProvider(api_key="k", client=client)
+        posts = await provider.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
+
+    assert len(posts) == 1
+    post = posts[0]
+    assert post.is_reply is False
+    assert post.text == "Patch notes: https://fortnite.com/news"
+    assert post.media_urls == (
+        "https://pbs.twimg.com/p1.jpg",
+        "https://pbs.twimg.com/p2.jpg",
+    )
+    assert post.quoted_text == "Season launch details & more"
+    assert post.quoted_url == "https://x.com/Fortnite/status/7000"
+
