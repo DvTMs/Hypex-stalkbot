@@ -3,7 +3,7 @@
 A Discord alert bot that monitors **[@HYPEX](https://x.com/HYPEX)** on X (Twitter) and automatically pings `@everyone` (or a role you choose) whenever HYPEX posts.
 
 Supports **two deployment modes**:
-1. **Free 24/7 GitHub Actions + Discord Webhook** *(Recommended — zero PC/server required, checks every ~5 minutes)*
+1. **Free 24/7 GitHub Actions + Discord Webhook** *(Recommended — zero PC/server required, checks every ~15 minutes)*
 2. **Always-On Discord Bot** *(60-second polling + `/hypex` slash commands on your PC, Docker, or cloud host)*
 
 ---
@@ -34,7 +34,7 @@ X shut down its free API tier (the Official X API v2 is now pay-per-use at `$0.0
 
 ## Quickest Setup: Free 24/7 via GitHub Actions + Discord Webhook
 
-This repository already includes [`.github/workflows/hypex-alerts.yml`](.github/workflows/hypex-alerts.yml) (`HYPEX X Alerts`), which runs [`webhook_runner.py`](webhook_runner.py) every ~5 minutes on GitHub's servers at zero hosting cost.
+This repository already includes [`.github/workflows/hypex-alerts.yml`](.github/workflows/hypex-alerts.yml) (`HYPEX X Alerts`), which runs [`webhook_runner.py`](webhook_runner.py) every ~15 minutes on GitHub's servers at zero hosting cost.
 
 ### Step 1: Create a Discord Webhook (1 minute)
 1. Open your Discord server and right-click the channel where alerts should go (e.g., `#hypex-alerts`) -> **Edit Channel**.
@@ -60,7 +60,7 @@ This repository already includes [`.github/workflows/hypex-alerts.yml`](.github/
 1. Open the **[Actions tab](https://github.com/DvTMs/Hypex-stalkbot/actions)** on GitHub.
 2. Click **HYPEX X Alerts** in the left sidebar.
 3. Click **Run workflow**, choose **`send_latest_post`** (or **`send_test_alert`**) in the **Action to run** dropdown, leave **`Ping @everyone`** checked, and click the green **Run workflow** button.
-4. Your Discord channel will immediately receive the alert with the post content and an `@everyone` ping! After that, GitHub Actions will automatically check `@HYPEX` every ~5 minutes and ping `@everyone` whenever HYPEX posts something new.
+4. Your Discord channel will immediately receive the alert with the post content and an `@everyone` ping! After that, GitHub Actions will automatically check `@HYPEX` every ~15 minutes and ping `@everyone` whenever HYPEX posts something new.
 
 ### Optional GitHub Repository Variables
 Under **Settings -> Secrets and variables -> Actions -> Variables**, you can optionally customize:
@@ -74,7 +74,7 @@ Under **Settings -> Secrets and variables -> Actions -> Variables**, you can opt
 - `WEBHOOK_AVATAR_URL`: defaults to [`assets/avatar.jpg`](assets/avatar.jpg) via raw GitHub URL (set to `none` to fall back to HYPEX's X profile picture, or set any custom image URL)
 
 > [!NOTE]
-> GitHub automatically pauses scheduled workflows in public repositories after **60 days without commits**. If alerts stop after 2 months, open the **Actions -> HYPEX X Alerts** tab and click **Enable workflow**. (Also note GitHub's `*/5` cron scheduler runs roughly every 5–15 minutes depending on runner load.)
+> GitHub automatically pauses scheduled workflows in public repositories after **60 days without commits**. If alerts stop after 2 months, open the **Actions -> HYPEX X Alerts** tab and click **Enable workflow**. (Also note GitHub's `*/15` cron scheduler can vary slightly depending on runner load.)
 
 ---
 
