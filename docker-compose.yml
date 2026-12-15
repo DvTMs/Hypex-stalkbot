@@ -1,0 +1,9 @@
+services:
+  hypex-bot:
+    build: .
+    container_name: hypex-stalkbot
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
