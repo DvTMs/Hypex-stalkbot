@@ -221,10 +221,14 @@ class WebhookConfig:
     webhook_url: str
     webhook_username: str
     settings: Settings
+    webhook_avatar_url: str | None = (
+        "https://raw.githubusercontent.com/DvTMs/Hypex-stalkbot/main/assets/avatar.jpg"
+    )
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> WebhookConfig:
         """Load and validate WebhookConfig from an environment mapping."""
+        from hypex_bot.text_utils import resolve_webhook_avatar
         from hypex_bot.webhook import validate_webhook_url
 
         source = os.environ if env is None else env
@@ -243,9 +247,11 @@ class WebhookConfig:
         )
         settings.validate(require_discord_token=False)
         webhook_username = _optional_str(source.get("WEBHOOK_USERNAME")) or "HYPEX Alerts"
+        webhook_avatar_url = resolve_webhook_avatar(source.get("WEBHOOK_AVATAR_URL"))
         return cls(
             webhook_url=webhook_url,
             webhook_username=webhook_username,
             settings=settings,
+            webhook_avatar_url=webhook_avatar_url,
         )
 

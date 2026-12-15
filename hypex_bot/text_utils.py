@@ -8,9 +8,24 @@ X_BRAND_COLOR = 0x1DA1F2
 MAX_EMBED_DESCRIPTION = 4000
 MAX_DISCORD_CONTENT = 2000
 MAX_FIELD_VALUE = 1024
+DEFAULT_WEBHOOK_AVATAR_URL = (
+    "https://raw.githubusercontent.com/DvTMs/Hypex-stalkbot/main/assets/avatar.jpg"
+)
 ROLE_MENTION_RE = re.compile(r"<@&\d+>")
 USER_MENTION_RE = re.compile(r"<@!?\d+>")
 _BODY_MASS_MENTION_RE = re.compile(r"@(everyone|here)\b", re.IGNORECASE)
+
+
+def resolve_webhook_avatar(raw: str | None) -> str | None:
+    """Resolve WEBHOOK_AVATAR_URL env value, defaulting to the repo's avatar."""
+    if raw is None:
+        return DEFAULT_WEBHOOK_AVATAR_URL
+    cleaned = raw.strip()
+    if not cleaned:
+        return DEFAULT_WEBHOOK_AVATAR_URL
+    if cleaned.lower() in {"none", "off", "default"}:
+        return None
+    return cleaned
 
 
 def normalize_ping_target(raw: str | None) -> str:

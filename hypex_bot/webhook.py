@@ -9,6 +9,7 @@ import httpx
 
 from hypex_bot.models import Post
 from hypex_bot.text_utils import (
+    DEFAULT_WEBHOOK_AVATAR_URL,
     ROLE_MENTION_RE,
     USER_MENTION_RE,
     X_BRAND_COLOR,
@@ -49,6 +50,7 @@ def build_webhook_payload(
     *,
     use_fxtwitter_for_video: bool = True,
     webhook_username: str | None = "HYPEX Alerts",
+    webhook_avatar_url: str | None = DEFAULT_WEBHOOK_AVATAR_URL,
 ) -> dict[str, Any]:
     """Format an X post as a Discord webhook JSON payload."""
     normalized_ping = normalize_ping_target(ping_target)
@@ -65,8 +67,17 @@ def build_webhook_payload(
     }
     if webhook_username and webhook_username.strip():
         payload["username"] = webhook_username.strip()
-    if post.author_avatar:
-        payload["avatar_url"] = post.author_avatar
+
+    custom_avatar = (
+        None
+        if webhook_avatar_url is None
+        or not webhook_avatar_url.strip()
+        or webhook_avatar_url.strip().lower() in {"none", "off", "default"}
+        else webhook_avatar_url.strip()
+    )
+    resolved_avatar = custom_avatar or post.author_avatar
+    if resolved_avatar:
+        payload["avatar_url"] = resolved_avatar
 
     if is_video_unfurl:
         return payload
@@ -80,8 +91,9 @@ def build_webhook_payload(
         "name": author_display,
         "url": post.url,
     }
-    if post.author_avatar:
-        author_obj["icon_url"] = post.author_avatar
+    icon_url = post.author_avatar or custom_avatar
+    if icon_url:
+        author_obj["icon_url"] = icon_url
 
     embed: dict[str, Any] = {
         "title": "View post on X",

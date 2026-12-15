@@ -71,6 +71,7 @@ Under **Settings -> Secrets and variables -> Actions -> Variables**, you can opt
 - `USE_FXTWITTER_FOR_VIDEO`: `true` (default) or `false`
 - `MAX_POSTS_PER_POLL`: `5` (default)
 - `WEBHOOK_USERNAME`: `HYPEX Alerts` (default)
+- `WEBHOOK_AVATAR_URL`: defaults to [`assets/avatar.jpg`](assets/avatar.jpg) via raw GitHub URL (set to `none` to fall back to HYPEX's X profile picture, or set any custom image URL)
 
 > [!NOTE]
 > GitHub automatically pauses scheduled workflows in public repositories after **60 days without commits**. If alerts stop after 2 months, open the **Actions -> HYPEX X Alerts** tab and click **Enable workflow**. (Also note GitHub's `*/5` cron scheduler runs roughly every 5–15 minutes depending on runner load.)

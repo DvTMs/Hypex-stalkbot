@@ -9,6 +9,7 @@ import pytest
 
 from hypex_bot.config import WebhookConfig, detect_provider_from_env, missing_webhook_secrets
 from hypex_bot.models import Post
+from hypex_bot.text_utils import DEFAULT_WEBHOOK_AVATAR_URL
 from hypex_bot.webhook import (
     WebhookDeliveryError,
     build_webhook_payload,
@@ -48,7 +49,18 @@ def test_build_webhook_payload_mentions_content_gallery_and_quoted_text() -> Non
     assert payload["content"].endswith("...")
     assert payload["allowed_mentions"] == {"parse": ["everyone"]}
     assert payload["username"] == "HYPEX Alerts"
-    assert payload["avatar_url"] == "https://pbs.twimg.com/avatar.png"
+    assert payload["avatar_url"] == DEFAULT_WEBHOOK_AVATAR_URL
+
+    custom_payload = build_webhook_payload(
+        post, "@everyone", webhook_avatar_url="https://cdn.example.com/bot.png"
+    )
+    assert custom_payload["avatar_url"] == "https://cdn.example.com/bot.png"
+
+    fallback_none_payload = build_webhook_payload(post, "@everyone", webhook_avatar_url=None)
+    assert fallback_none_payload["avatar_url"] == "https://pbs.twimg.com/avatar.png"
+
+    fallback_str_payload = build_webhook_payload(post, "@everyone", webhook_avatar_url="none")
+    assert fallback_str_payload["avatar_url"] == "https://pbs.twimg.com/avatar.png"
 
     assert len(payload["embeds"]) == 4
     embed = payload["embeds"][0]
@@ -97,6 +109,7 @@ def test_build_webhook_payload_video_uses_fxtwitter_with_post_text() -> None:
 
     payload = build_webhook_payload(post, "@everyone", use_fxtwitter_for_video=True)
     assert "embeds" not in payload
+    assert payload["avatar_url"] == DEFAULT_WEBHOOK_AVATAR_URL
     assert payload["allowed_mentions"] == {"parse": ["everyone"]}
     assert payload["content"] == (
         "@everyone **@HYPEX** just posted on X!\n\n"
@@ -184,6 +197,25 @@ def test_webhook_config_autodetect_and_missing_secrets() -> None:
     assert cfg.settings.x_provider == "x_api"
     assert cfg.settings.discord_token == ""
     assert cfg.webhook_username == "HYPEX Alerts"
+    assert cfg.webhook_avatar_url == DEFAULT_WEBHOOK_AVATAR_URL
+
+    cfg_none = WebhookConfig.from_env(
+        {
+            "DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK,
+            "TWITTERAPI_IO_KEY": "k",
+            "WEBHOOK_AVATAR_URL": "none",
+        }
+    )
+    assert cfg_none.webhook_avatar_url is None
+
+    cfg_custom = WebhookConfig.from_env(
+        {
+            "DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK,
+            "TWITTERAPI_IO_KEY": "k",
+            "WEBHOOK_AVATAR_URL": "https://cdn.example.com/custom.jpg",
+        }
+    )
+    assert cfg_custom.webhook_avatar_url == "https://cdn.example.com/custom.jpg"
 
 
 async def test_webhook_runner_missing_secrets_and_test_mode(tmp_path: Path) -> None:

@@ -68,6 +68,7 @@ jobs:
           USE_FXTWITTER_FOR_VIDEO: ${{ vars.USE_FXTWITTER_FOR_VIDEO || 'true' }}
           MAX_POSTS_PER_POLL: ${{ vars.MAX_POSTS_PER_POLL || '5' }}
           WEBHOOK_USERNAME: ${{ vars.WEBHOOK_USERNAME || 'HYPEX Alerts' }}
+          WEBHOOK_AVATAR_URL: ${{ vars.WEBHOOK_AVATAR_URL || 'https://raw.githubusercontent.com/DvTMs/Hypex-stalkbot/main/assets/avatar.jpg' }}
           LOG_LEVEL: ${{ vars.LOG_LEVEL || 'INFO' }}
           STATE_FILE: data/state.json
           GITHUB_EVENT_NAME: ${{ github.event_name }}

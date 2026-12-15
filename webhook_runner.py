@@ -16,7 +16,7 @@ from hypex_bot.config import WebhookConfig, missing_webhook_secrets
 from hypex_bot.models import Post, ProviderAuthError, ProviderError, RateLimitError
 from hypex_bot.providers import create_provider
 from hypex_bot.state import StateStore
-from hypex_bot.text_utils import normalize_ping_target
+from hypex_bot.text_utils import normalize_ping_target, resolve_webhook_avatar
 from hypex_bot.watcher import PostWatcher
 from hypex_bot.webhook import (
     WebhookDeliveryError,
@@ -106,6 +106,7 @@ async def run_once(
         webhook_username = (source.get("WEBHOOK_USERNAME") or "HYPEX Alerts").strip() or (
             "HYPEX Alerts"
         )
+        webhook_avatar_url = resolve_webhook_avatar(source.get("WEBHOOK_AVATAR_URL"))
         raw_ping = (source.get("PING_TARGET") or "@everyone").strip() or "@everyone"
         ping_target = raw_ping if ping_enabled else ""
         use_fx = (source.get("USE_FXTWITTER_FOR_VIDEO") or "true").strip().lower() in {
@@ -131,6 +132,7 @@ async def run_once(
             ping_target,
             use_fxtwitter_for_video=use_fx,
             webhook_username=webhook_username,
+            webhook_avatar_url=webhook_avatar_url,
         )
         try:
             async with _http_client_ctx(client) as http_client:
@@ -198,6 +200,7 @@ async def run_once(
                     effective_ping,
                     use_fxtwitter_for_video=settings.use_fxtwitter_for_video,
                     webhook_username=config.webhook_username,
+                    webhook_avatar_url=config.webhook_avatar_url,
                 )
                 await send_webhook_notification(http_client, config.webhook_url, payload)
                 ping_label = normalize_ping_target(effective_ping) or "none"
@@ -230,6 +233,7 @@ async def run_once(
                     settings.ping_target,
                     use_fxtwitter_for_video=settings.use_fxtwitter_for_video,
                     webhook_username=config.webhook_username,
+                    webhook_avatar_url=config.webhook_avatar_url,
                 )
                 await send_webhook_notification(http_client, config.webhook_url, payload)
                 watcher.mark_delivered(post)
