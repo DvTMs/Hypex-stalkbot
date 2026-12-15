@@ -74,7 +74,7 @@ Under **Settings -> Secrets and variables -> Actions -> Variables**, you can opt
 - `WEBHOOK_AVATAR_URL`: defaults to [`assets/avatar.jpg`](assets/avatar.jpg) via raw GitHub URL (set to `none` to fall back to HYPEX's X profile picture, or set any custom image URL)
 
 > [!NOTE]
-> GitHub automatically pauses scheduled workflows in public repositories after **60 days without commits**. If alerts stop after 2 months, open the **Actions -> HYPEX X Alerts** tab and click **Enable workflow**. (Also note GitHub's `*/15` cron scheduler can vary slightly depending on runner load.)
+> GitHub automatically pauses scheduled workflows in public repositories after **60 days without commits**. If alerts stop after 2 months, open the **Actions -> HYPEX X Alerts** tab and click **Enable workflow**. (Also note GitHub's `4,19,34,49 * * * *` off-peak 15-minute cron scheduler can vary slightly depending on runner load.)
 
 ---
 
