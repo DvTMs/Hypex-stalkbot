@@ -356,7 +356,7 @@ class HypexStalkBot(commands.Bot):
         return channel
 
     async def setup_hook(self) -> None:
-        self.http_client = httpx.AsyncClient(timeout=20.0)
+        self.http_client = httpx.AsyncClient(timeout=30.0)
         provider = create_provider(self.settings, self.state, self.http_client)
         self.watcher = PostWatcher(self.settings, self.state, provider)
 

@@ -112,7 +112,7 @@ async def test_twitterapi_io_fetch_latest_and_advanced_search() -> None:
     assert search_req.url.params["queryType"] == "Latest"
     assert (
         search_req.url.params["query"]
-        == "from:HYPEX -filter:retweets -filter:replies since_time:1765781820"
+        == "from:HYPEX -filter:retweets -filter:replies since_time:1765781400"
     )
 
 
@@ -381,3 +381,76 @@ async def test_twitterapi_io_cleans_urls_quoted_text_and_reply_flags() -> None:
     assert post.quoted_text == "Season launch details & more"
     assert post.quoted_url == "https://x.com/Fortnite/status/7000"
 
+
+async def test_twitterapi_io_retries_transient_errors_and_formats_timeout() -> None:
+    attempts = 0
+
+    def transient_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.ReadTimeout("")
+        if attempts == 2:
+            return httpx.Response(503, text="Service Unavailable")
+        return httpx.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "tweets": [
+                        {
+                            "id": "8001",
+                            "text": "Recovered after retry",
+                            "author": {"userName": "HYPEX", "name": "HYPEX"},
+                        }
+                    ]
+                },
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transient_handler)) as c1:
+        p1 = TwitterApiIoProvider(api_key="k", client=c1, retry_base_delay=0.0)
+        posts = await p1.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
+        assert attempts == 3
+        assert [p.id for p in posts] == ["8001"]
+
+    timeout_attempts = 0
+
+    def persistent_timeout_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal timeout_attempts
+        timeout_attempts += 1
+        raise httpx.ReadTimeout("")
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(persistent_timeout_handler)
+    ) as c2:
+        p2 = TwitterApiIoProvider(api_key="k", client=c2, retry_base_delay=0.0)
+        with pytest.raises(ProviderError, match="ReadTimeout"):
+            await p2.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
+        assert timeout_attempts == 3
+
+    auth_attempts = 0
+
+    def auth_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal auth_attempts
+        auth_attempts += 1
+        return httpx.Response(401, text="Unauthorized")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(auth_handler)) as c3:
+        p3 = TwitterApiIoProvider(api_key="k", client=c3, retry_base_delay=0.0)
+        with pytest.raises(ProviderAuthError):
+            await p3.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
+        assert auth_attempts == 1
+
+    rate_attempts = 0
+
+    def rate_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal rate_attempts
+        rate_attempts += 1
+        return httpx.Response(429, headers={"Retry-After": "60"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(rate_handler)) as c4:
+        p4 = TwitterApiIoProvider(api_key="k", client=c4, retry_base_delay=0.0)
+        with pytest.raises(RateLimitError):
+            await p4.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
+        assert rate_attempts == 1

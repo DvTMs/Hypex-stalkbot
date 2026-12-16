@@ -362,3 +362,59 @@ async def test_webhook_runner_latest_mode_and_full_lifecycle(tmp_path: Path) -> 
     saved_state = json.loads(state_path.read_text(encoding="utf-8"))
     assert saved_state["initialized"] is True
     assert saved_state["last_seen_id"] == "5001"
+
+
+async def test_send_webhook_notification_retries_5xx_and_connect_timeout_but_not_read_timeout(
+) -> None:
+    attempts_5xx = 0
+
+    def handler_5xx(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts_5xx
+        attempts_5xx += 1
+        if attempts_5xx == 1:
+            return httpx.Response(503, text="Service Unavailable")
+        return httpx.Response(204)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler_5xx)) as client:
+        await send_webhook_notification(
+            client,
+            _FAKE_WEBHOOK,
+            {"content": "hello"},
+            max_retry_wait=0.01,
+        )
+    assert attempts_5xx == 2
+
+    attempts_connect = 0
+
+    def handler_connect(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts_connect
+        attempts_connect += 1
+        if attempts_connect == 1:
+            raise httpx.ConnectTimeout("")
+        return httpx.Response(204)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler_connect)) as client:
+        await send_webhook_notification(
+            client,
+            _FAKE_WEBHOOK,
+            {"content": "hello"},
+            max_retry_wait=0.01,
+        )
+    assert attempts_connect == 2
+
+    attempts_read = 0
+
+    def handler_read(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts_read
+        attempts_read += 1
+        raise httpx.ReadTimeout("")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler_read)) as client:
+        with pytest.raises(WebhookDeliveryError, match="ReadTimeout"):
+            await send_webhook_notification(
+                client,
+                _FAKE_WEBHOOK,
+                {"content": "hello"},
+                max_retry_wait=0.01,
+            )
+    assert attempts_read == 1

@@ -26,6 +26,7 @@ _ALLOWED_WEBHOOK_HOSTS = frozenset(
         "canary.discord.com",
     }
 )
+_RETRYABLE_WEBHOOK_STATUSES = frozenset({500, 502, 503, 504})
 
 
 class WebhookDeliveryError(Exception):
@@ -185,6 +186,13 @@ async def send_webhook_notification(
                 params={"wait": "true"},
                 json=payload,
             )
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            if attempt == 0:
+                await asyncio.sleep(min(2.0, max_retry_wait))
+                continue
+            raise WebhookDeliveryError(
+                f"Discord webhook network error: {type(exc).__name__}"
+            ) from exc
         except httpx.HTTPError as exc:
             raise WebhookDeliveryError(
                 f"Discord webhook network error: {type(exc).__name__}"
@@ -197,6 +205,10 @@ async def send_webhook_notification(
             retry_after = _extract_retry_after(response)
             wait_seconds = min(max(0.1, retry_after), max_retry_wait)
             await asyncio.sleep(wait_seconds)
+            continue
+
+        if response.status_code in _RETRYABLE_WEBHOOK_STATUSES and attempt == 0:
+            await asyncio.sleep(min(2.0, max_retry_wait))
             continue
 
         raise WebhookDeliveryError(

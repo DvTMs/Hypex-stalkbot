@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import html
 from datetime import UTC, datetime
 from typing import Any
@@ -10,6 +11,12 @@ from hypex_bot.models import Post, ProviderAuthError, ProviderError, RateLimitEr
 from hypex_bot.providers import XProvider
 
 _BASE_URL = "https://api.twitterapi.io"
+_RETRYABLE_STATUS_CODES = frozenset({500, 502, 503, 504})
+
+
+def _format_http_error(exc: httpx.HTTPError) -> str:
+    detail = str(exc).strip()
+    return f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
 
 
 def _parse_created_at(raw: Any) -> datetime | None:
@@ -206,36 +213,53 @@ class TwitterApiIoProvider(XProvider):
         api_key: str,
         client: httpx.AsyncClient,
         base_url: str = _BASE_URL,
+        max_retries: int = 2,
+        retry_base_delay: float = 2.0,
     ) -> None:
         self.api_key = api_key
         self.client = client
         self.base_url = base_url.rstrip("/")
+        self.max_retries = max(0, max_retries)
+        self.retry_base_delay = max(0.0, retry_base_delay)
 
     async def _get_json(self, path: str, params: dict[str, str]) -> dict[str, Any]:
         url = f"{self.base_url}{path}"
-        try:
-            response = await self.client.get(
-                url,
-                params=params,
-                headers={"X-API-Key": self.api_key},
-            )
-        except httpx.HTTPError as exc:
-            raise ProviderError(f"TwitterAPI.io network error: {exc}") from exc
+        response: httpx.Response | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                response = await self.client.get(
+                    url,
+                    params=params,
+                    headers={"X-API-Key": self.api_key},
+                )
+            except httpx.HTTPError as exc:
+                if attempt < self.max_retries:
+                    await asyncio.sleep(self.retry_base_delay * (2**attempt))
+                    continue
+                raise ProviderError(
+                    f"TwitterAPI.io network error: {_format_http_error(exc)}"
+                ) from exc
 
-        if response.status_code == 429:
-            retry_after = _parse_retry_after(response.headers)
-            raise RateLimitError(
-                f"TwitterAPI.io rate limit hit (HTTP 429, retry in {retry_after:.0f}s)",
-                retry_after=retry_after,
-            )
-        if response.status_code in {401, 403}:
-            raise ProviderAuthError(
-                f"TwitterAPI.io authentication failed (HTTP {response.status_code})"
-            )
-        if response.status_code >= 400:
-            raise ProviderError(
-                f"TwitterAPI.io HTTP {response.status_code}: {response.text[:300]}"
-            )
+            if response.status_code == 429:
+                retry_after = _parse_retry_after(response.headers)
+                raise RateLimitError(
+                    f"TwitterAPI.io rate limit hit (HTTP 429, retry in {retry_after:.0f}s)",
+                    retry_after=retry_after,
+                )
+            if response.status_code in {401, 403}:
+                raise ProviderAuthError(
+                    f"TwitterAPI.io authentication failed (HTTP {response.status_code})"
+                )
+            if response.status_code in _RETRYABLE_STATUS_CODES and attempt < self.max_retries:
+                await asyncio.sleep(self.retry_base_delay * (2**attempt))
+                continue
+            if response.status_code >= 400:
+                raise ProviderError(
+                    f"TwitterAPI.io HTTP {response.status_code}: {response.text[:300]}"
+                )
+            break
+
+        assert response is not None
 
         try:
             payload = response.json()
@@ -306,7 +330,7 @@ class TwitterApiIoProvider(XProvider):
             )
 
         clean = username.strip().lstrip("@")
-        overlap_unix = max(0, since_unix - 180) if since_id is not None else max(0, since_unix)
+        overlap_unix = max(0, since_unix - 600) if since_id is not None else max(0, since_unix)
 
         query_parts = [f"from:{clean}"]
         if not include_retweets:

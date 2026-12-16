@@ -73,7 +73,9 @@ class OfficialXApiProvider(XProvider):
                 headers={"Authorization": f"Bearer {self.bearer_token}"},
             )
         except httpx.HTTPError as exc:
-            raise ProviderError(f"X API network error: {exc}") from exc
+            detail = str(exc).strip()
+            err_text = f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
+            raise ProviderError(f"X API network error: {err_text}") from exc
 
         if response.status_code == 429:
             retry_after = _compute_retry_after(response.headers)

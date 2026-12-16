@@ -51,7 +51,7 @@ async def _http_client_ctx(client: httpx.AsyncClient | None):
     if client is not None:
         yield client
         return
-    async with httpx.AsyncClient(timeout=20.0) as managed:
+    async with httpx.AsyncClient(timeout=30.0) as managed:
         yield managed
 
 
