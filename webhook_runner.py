@@ -256,7 +256,21 @@ async def run_once(
             if not result.posts_to_send:
                 logger.info("No new posts for @%s.", settings.x_username)
             return 0
-    except (ProviderAuthError, RateLimitError, ProviderError, WebhookDeliveryError) as exc:
+    except (ProviderAuthError, WebhookDeliveryError) as exc:
+        _emit_github_annotation("error", str(exc), source)
+        logger.error("%s", exc)
+        return 1
+    except (RateLimitError, ProviderError) as exc:
+        is_routine_gha_poll = (
+            not test_mode
+            and not latest_mode
+            and source.get("GITHUB_ACTIONS") == "true"
+        )
+        if is_routine_gha_poll and exc.transient:
+            msg = f"{exc} (transient upstream error; will retry on next poll)"
+            _emit_github_annotation("warning", msg, source)
+            logger.warning("%s", msg)
+            return 0
         _emit_github_annotation("error", str(exc), source)
         logger.error("%s", exc)
         return 1

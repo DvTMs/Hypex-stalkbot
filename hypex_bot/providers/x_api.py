@@ -75,7 +75,7 @@ class OfficialXApiProvider(XProvider):
         except httpx.HTTPError as exc:
             detail = str(exc).strip()
             err_text = f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
-            raise ProviderError(f"X API network error: {err_text}") from exc
+            raise ProviderError(f"X API network error: {err_text}", transient=True) from exc
 
         if response.status_code == 429:
             retry_after = _compute_retry_after(response.headers)
@@ -86,6 +86,11 @@ class OfficialXApiProvider(XProvider):
         if response.status_code in {401, 403}:
             raise ProviderAuthError(
                 f"X API v2 authentication failed (HTTP {response.status_code})"
+            )
+        if response.status_code >= 500:
+            raise ProviderError(
+                f"X API v2 HTTP {response.status_code}: {response.text[:300]}",
+                transient=True,
             )
         if response.status_code >= 400:
             raise ProviderError(f"X API v2 HTTP {response.status_code}: {response.text[:300]}")

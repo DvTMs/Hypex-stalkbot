@@ -418,3 +418,68 @@ async def test_send_webhook_notification_retries_5xx_and_connect_timeout_but_not
                 max_retry_wait=0.01,
             )
     assert attempts_read == 1
+
+
+async def test_webhook_runner_soft_warns_transient_errors_only_on_routine_gha_polls(
+    tmp_path: Path,
+) -> None:
+    state_path = tmp_path / "state.json"
+    state_path.write_text(
+        json.dumps(
+            {
+                "initialized": True,
+                "last_seen_id": "5000",
+                "seen_ids": ["5000"],
+                "last_poll_unix": 1765782000,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def handler_429(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"Retry-After": "60"})
+
+    base_env = {
+        "DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK,
+        "TWITTERAPI_IO_KEY": "tapio-key",
+        "STATE_FILE": str(state_path),
+    }
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler_429)) as client:
+        rc_routine_gha = await run_once(
+            {**base_env, "GITHUB_ACTIONS": "true"},
+            client=client,
+        )
+        assert rc_routine_gha == 0
+        saved = json.loads(state_path.read_text(encoding="utf-8"))
+        assert saved["last_poll_unix"] == 1765782000
+
+        rc_latest_gha = await run_once(
+            {**base_env, "GITHUB_ACTIONS": "true"},
+            latest_mode=True,
+            client=client,
+        )
+        assert rc_latest_gha == 1
+
+        rc_routine_local = await run_once(base_env, client=client)
+        assert rc_routine_local == 1
+
+    def handler_402(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(402, json={"message": "Insufficient credits"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler_402)) as client:
+        rc_402 = await run_once(
+            {**base_env, "GITHUB_ACTIONS": "true"},
+            client=client,
+        )
+        assert rc_402 == 1
+
+    def handler_401(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, text="Unauthorized")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler_401)) as client:
+        rc_401 = await run_once(
+            {**base_env, "GITHUB_ACTIONS": "true"},
+            client=client,
+        )
+        assert rc_401 == 1

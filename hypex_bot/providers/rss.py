@@ -179,7 +179,9 @@ class RssProvider(XProvider):
         try:
             response = await self.client.get(self.rss_url, follow_redirects=True)
         except httpx.HTTPError as exc:
-            raise ProviderError(f"RSS feed network error: {exc}") from exc
+            detail = str(exc).strip()
+            err_text = f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
+            raise ProviderError(f"RSS feed network error: {err_text}", transient=True) from exc
 
         if response.status_code == 429:
             raw_retry = response.headers.get("retry-after") or "60"
@@ -194,6 +196,11 @@ class RssProvider(XProvider):
         if response.status_code in {401, 403}:
             raise ProviderAuthError(
                 f"RSS feed unauthorized (HTTP {response.status_code})"
+            )
+        if response.status_code >= 500:
+            raise ProviderError(
+                f"RSS feed HTTP {response.status_code}: {response.text[:300]}",
+                transient=True,
             )
         if response.status_code >= 400:
             raise ProviderError(f"RSS feed HTTP {response.status_code}: {response.text[:300]}")

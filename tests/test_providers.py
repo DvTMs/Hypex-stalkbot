@@ -425,9 +425,10 @@ async def test_twitterapi_io_retries_transient_errors_and_formats_timeout() -> N
         transport=httpx.MockTransport(persistent_timeout_handler)
     ) as c2:
         p2 = TwitterApiIoProvider(api_key="k", client=c2, retry_base_delay=0.0)
-        with pytest.raises(ProviderError, match="ReadTimeout"):
+        with pytest.raises(ProviderError, match="ReadTimeout") as exc_info:
             await p2.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
-        assert timeout_attempts == 3
+        assert exc_info.value.transient is True
+        assert timeout_attempts == 4
 
     auth_attempts = 0
 
@@ -451,6 +452,84 @@ async def test_twitterapi_io_retries_transient_errors_and_formats_timeout() -> N
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(rate_handler)) as c4:
         p4 = TwitterApiIoProvider(api_key="k", client=c4, retry_base_delay=0.0)
-        with pytest.raises(RateLimitError):
+        with pytest.raises(RateLimitError) as rate_exc_info:
             await p4.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
+        assert rate_exc_info.value.transient is True
         assert rate_attempts == 1
+
+
+async def test_twitterapi_io_retries_429_without_retry_after_and_marks_402_permanent() -> None:
+    recover_attempts = 0
+
+    def recover_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal recover_attempts
+        recover_attempts += 1
+        if recover_attempts <= 2:
+            return httpx.Response(
+                429,
+                json={"message": "Too Many Requests. your qps is 0.2 requests per second."},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "tweets": [
+                        {
+                            "id": "8101",
+                            "text": "Recovered after 429 backoff",
+                            "author": {"userName": "HYPEX", "name": "HYPEX"},
+                        }
+                    ]
+                },
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(recover_handler)) as c1:
+        p1 = TwitterApiIoProvider(
+            api_key="k",
+            client=c1,
+            retry_base_delay=0.0,
+            rate_limit_retry_delay=0.0,
+        )
+        posts = await p1.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
+        assert recover_attempts == 3
+        assert [p.id for p in posts] == ["8101"]
+
+    exhausted_attempts = 0
+
+    def persistent_429_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal exhausted_attempts
+        exhausted_attempts += 1
+        return httpx.Response(429, json={"message": "Too Many Requests"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(persistent_429_handler)) as c2:
+        p2 = TwitterApiIoProvider(
+            api_key="k",
+            client=c2,
+            retry_base_delay=0.0,
+            rate_limit_retry_delay=0.0,
+        )
+        with pytest.raises(RateLimitError, match="Too Many Requests") as exc_429:
+            await p2.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
+        assert exc_429.value.transient is True
+        assert exhausted_attempts == 4
+
+    credits_attempts = 0
+
+    def credits_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal credits_attempts
+        credits_attempts += 1
+        return httpx.Response(402, json={"message": "Insufficient credits"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(credits_handler)) as c3:
+        p3 = TwitterApiIoProvider(
+            api_key="k",
+            client=c3,
+            retry_base_delay=0.0,
+            rate_limit_retry_delay=0.0,
+        )
+        with pytest.raises(ProviderError) as exc_402:
+            await p3.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
+        assert exc_402.value.transient is False
+        assert credits_attempts == 1

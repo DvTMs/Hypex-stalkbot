@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import random
 from datetime import UTC, datetime
 from typing import Any
 
@@ -36,14 +37,19 @@ def _parse_created_at(raw: Any) -> datetime | None:
         return None
 
 
-def _parse_retry_after(headers: httpx.Headers, default: float = 60.0) -> float:
+def _parse_retry_after_header(headers: httpx.Headers) -> float | None:
     raw = headers.get("retry-after")
     if not raw:
-        return default
+        return None
     try:
         return max(1.0, float(raw.strip()))
     except ValueError:
-        return default
+        return None
+
+
+def _parse_retry_after(headers: httpx.Headers, default: float = 60.0) -> float:
+    parsed = _parse_retry_after_header(headers)
+    return parsed if parsed is not None else default
 
 
 def _extract_media(raw: dict[str, Any]) -> tuple[tuple[str, ...], bool]:
@@ -213,14 +219,16 @@ class TwitterApiIoProvider(XProvider):
         api_key: str,
         client: httpx.AsyncClient,
         base_url: str = _BASE_URL,
-        max_retries: int = 2,
+        max_retries: int = 3,
         retry_base_delay: float = 2.0,
+        rate_limit_retry_delay: float = 6.0,
     ) -> None:
         self.api_key = api_key
         self.client = client
         self.base_url = base_url.rstrip("/")
         self.max_retries = max(0, max_retries)
         self.retry_base_delay = max(0.0, retry_base_delay)
+        self.rate_limit_retry_delay = max(0.0, rate_limit_retry_delay)
 
     async def _get_json(self, path: str, params: dict[str, str]) -> dict[str, Any]:
         url = f"{self.base_url}{path}"
@@ -237,25 +245,50 @@ class TwitterApiIoProvider(XProvider):
                     await asyncio.sleep(self.retry_base_delay * (2**attempt))
                     continue
                 raise ProviderError(
-                    f"TwitterAPI.io network error: {_format_http_error(exc)}"
+                    f"TwitterAPI.io network error: {_format_http_error(exc)}",
+                    transient=True,
                 ) from exc
 
             if response.status_code == 429:
-                retry_after = _parse_retry_after(response.headers)
+                header_wait = _parse_retry_after_header(response.headers)
+                if attempt < self.max_retries and (header_wait is None or header_wait <= 30.0):
+                    if self.rate_limit_retry_delay == 0.0:
+                        sleep_for = 0.0
+                    elif header_wait is not None:
+                        sleep_for = header_wait
+                    else:
+                        sleep_for = (
+                            self.rate_limit_retry_delay * (attempt + 1)
+                            + random.uniform(0.0, 1.5)
+                        )
+                    await asyncio.sleep(sleep_for)
+                    continue
+                retry_after = header_wait if header_wait is not None else 60.0
+                detail = response.text[:200].strip()
+                suffix = f": {detail}" if detail else ""
                 raise RateLimitError(
-                    f"TwitterAPI.io rate limit hit (HTTP 429, retry in {retry_after:.0f}s)",
+                    (
+                        "TwitterAPI.io rate limit hit "
+                        f"(HTTP 429, retry in {retry_after:.0f}s){suffix}"
+                    ),
                     retry_after=retry_after,
                 )
             if response.status_code in {401, 403}:
                 raise ProviderAuthError(
                     f"TwitterAPI.io authentication failed (HTTP {response.status_code})"
                 )
-            if response.status_code in _RETRYABLE_STATUS_CODES and attempt < self.max_retries:
-                await asyncio.sleep(self.retry_base_delay * (2**attempt))
-                continue
+            if response.status_code in _RETRYABLE_STATUS_CODES:
+                if attempt < self.max_retries:
+                    await asyncio.sleep(self.retry_base_delay * (2**attempt))
+                    continue
+                raise ProviderError(
+                    f"TwitterAPI.io HTTP {response.status_code}: {response.text[:300]}",
+                    transient=True,
+                )
             if response.status_code >= 400:
                 raise ProviderError(
-                    f"TwitterAPI.io HTTP {response.status_code}: {response.text[:300]}"
+                    f"TwitterAPI.io HTTP {response.status_code}: {response.text[:300]}",
+                    transient=False,
                 )
             break
 
