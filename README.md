@@ -14,27 +14,28 @@ Supports **two deployment modes**:
 - **No Historical Spam**: Silently seeds recent posts on first run and only alerts on brand-new posts going forward.
 - **Rich Embeds + Native Video Playback**: Displays post text, images, timestamps, and quoted post links; video posts automatically unfurl via `fxtwitter.com` so videos play directly in Discord.
 - **Crash-Safe Deduplication**: Tracks seen Snowflake post IDs atomically in `data/state.json` (and persists across GitHub Actions runs via cache).
-- **Pluggable X Providers**: Supports `twitterapi_io` (recommended, lowest cost), `x_api` (Official X API v2), or `rss` (self-hosted RSSHub/Nitter feed).
+- **Pluggable X Providers**: Defaults to `free_rss` (100% free, zero API keys, multi-mirror failover + FxTwitter enrichment), and also supports `rss` (custom RSSHub/Nitter feed), `x_api` (Official X API v2), or legacy `twitterapi_io`.
 
 ---
 
-## Why You Need an X Data Provider (2026 Note)
+## X Data Providers (Updated Dec 20, 2026)
 
-X shut down its free API tier (the Official X API v2 is now pay-per-use at `$0.005`/post read and `$0.010`/user read) and public Nitter instances have been discontinued. Choose one of the three supported providers:
+X discontinued its free API tier (Official X API v2 is pay-per-use at `$0.005`/post read and `$0.010`/user read) and **TwitterAPI.io permanently shut down on December 19, 2026** (`HTTP 410 service_discontinued`). The bot now defaults to **`free_rss`**, which polls 11 verified public RSS mirrors with automatic failover, `status.d420.net` mirror discovery, and free FxTwitter enrichment for full text, multi-image galleries, video flags, and quoted posts.
 
 | Provider (`X_PROVIDER`) | Secret Required | Notes |
 | --- | --- | --- |
-| `twitterapi_io` *(Recommended)* | `TWITTERAPI_IO_KEY` from [TwitterAPI.io](https://twitterapi.io) | No X developer account needed; incremental `advanced_search` (`since_time:`) costs ~$0.15 per 1,000 tweets returned. |
+| `free_rss` *(Default, 100% free)* | **None** | Cycles through 11 public RSS mirrors with failover + dynamic discovery and enriches posts via `api.fxtwitter.com`. |
+| `rss` | `X_RSS_URL` | Works with any single custom RSS 2.0 or Atom feed (for example, a self-hosted RSSHub instance). |
 | `x_api` | `X_BEARER_TOKEN` from [developer.x.com](https://developer.x.com) | Official X API v2 pay-per-use credits (`GET /2/users/:id/tweets` with `since_id`). |
-| `rss` | `X_RSS_URL` | Works with any RSS 2.0 or Atom feed (for example, a self-hosted RSSHub instance). |
+| `twitterapi_io` *(Discontinued)* | `TWITTERAPI_IO_KEY` | Service permanently shut down on Dec 19, 2026; ignored unless `X_PROVIDER=twitterapi_io` is explicitly set. |
 
-*(In Webhook / GitHub Actions mode, `X_PROVIDER` is auto-detected from whichever secret you add.)*
+*(In Webhook / GitHub Actions mode, `X_PROVIDER` defaults to `free_rss` automatically — any old `TWITTERAPI_IO_KEY` secret is ignored.)*
 
 ---
 
 ## Quickest Setup: Free 24/7 via GitHub Actions + Discord Webhook
 
-This repository already includes [`.github/workflows/hypex-alerts.yml`](.github/workflows/hypex-alerts.yml) (`HYPEX X Alerts`), which runs [`webhook_runner.py`](webhook_runner.py) every ~15 minutes on GitHub's servers at zero hosting cost.
+This repository already includes [`.github/workflows/hypex-alerts.yml`](.github/workflows/hypex-alerts.yml) (`HYPEX X Alerts`), which runs [`webhook_runner.py`](webhook_runner.py) every ~15 minutes at zero hosting and zero API cost.
 
 ### Step 1: Create a Discord Webhook (1 minute)
 1. Open your Discord server and right-click the channel where alerts should go (e.g., `#hypex-alerts`) -> **Edit Channel**.
@@ -42,30 +43,24 @@ This repository already includes [`.github/workflows/hypex-alerts.yml`](.github/
 3. Name it `HYPEX Alerts` (optional) and click **Copy Webhook URL**.
    - Keep this URL secret! Never paste it publicly.
 
-### Step 2: Get Your X Data Key
-- **Easiest (`TWITTERAPI_IO_KEY`)**: Create an account at [TwitterAPI.io](https://twitterapi.io) and copy your API key.
-- **Or Official X API (`X_BEARER_TOKEN`)**: Create a pay-per-use app at [developer.x.com](https://developer.x.com) and copy the Bearer Token.
-- **Or RSS (`X_RSS_URL`)**: Use your self-hosted RSSHub/Nitter feed URL for `HYPEX`.
-
-### Step 3: Add the 2 Secrets on GitHub
+### Step 2: Add the Webhook Secret on GitHub
 1. Open **[Repository Actions Secrets](https://github.com/DvTMs/Hypex-stalkbot/settings/secrets/actions)**.
 2. Click **New repository secret** and add:
    - Name: `DISCORD_WEBHOOK_URL` -> Value: *(the Discord Webhook URL from Step 1)*
-3. Click **New repository secret** again and add **one** of:
-   - `TWITTERAPI_IO_KEY` *(recommended)*
-   - `X_BEARER_TOKEN`
-   - `X_RSS_URL`
+3. **No X API key is required!** *(Only add `X_BEARER_TOKEN` or `X_RSS_URL` if you want to override `free_rss`.)*
 
-### Step 4: Test Immediately
+### Step 3: Test Immediately
 1. Open the **[Actions tab](https://github.com/DvTMs/Hypex-stalkbot/actions)** on GitHub.
 2. Click **HYPEX X Alerts** in the left sidebar.
 3. Click **Run workflow**, choose **`send_latest_post`** (or **`send_test_alert`**) in the **Action to run** dropdown, leave **`Ping @everyone`** checked, and click the green **Run workflow** button.
-4. Your Discord channel will immediately receive the alert with the post content and an `@everyone` ping! After that, GitHub Actions will automatically check `@HYPEX` every ~15 minutes and ping `@everyone` whenever HYPEX posts something new.
+4. Your Discord channel will immediately receive the alert with the post content and an `@everyone` ping! After that, GitHub Actions (or `cron-job.org` calling `workflow_dispatch`) checks `@HYPEX` every ~15 minutes and pings `@everyone` whenever HYPEX posts something new.
 
 ### Optional GitHub Repository Variables
 Under **Settings -> Secrets and variables -> Actions -> Variables**, you can optionally customize:
 - `PING_TARGET`: default `@everyone` (supports `@here`, `<@&ROLE_ID>`, `ROLE_ID`, or `none`)
 - `X_USERNAME`: default `HYPEX`
+- `X_PROVIDER`: default `free_rss`
+- `X_RSS_MIRRORS`: optional comma-separated custom mirror origins/RSS URLs for `free_rss`
 - `INCLUDE_REPLIES`: `false` (default) or `true`
 - `INCLUDE_RETWEETS`: `false` (default) or `true`
 - `USE_FXTWITTER_FOR_VIDEO`: `true` (default) or `false`
@@ -99,7 +94,7 @@ If you want 60-second polling and `/hypex` slash commands inside Discord, run [`
 
 ### Step 3: Verify Channel Permissions & Run
 1. Ensure the bot role has **View Channel**, **Send Messages**, **Embed Links**, and **Mention `@everyone`, `@here`, and All Roles** in your alert channel.
-2. Copy `.env.example` to `.env`, set `DISCORD_TOKEN`, `X_PROVIDER`, and your X key (`TWITTERAPI_IO_KEY`, `X_BEARER_TOKEN`, or `X_RSS_URL`).
+2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` (`X_PROVIDER` defaults to keyless `free_rss`; no X API key is required).
 3. Run locally or with Docker:
 
 ```bash
@@ -136,6 +131,6 @@ docker compose up -d --build
   - **In Webhook mode**: Make sure `PING_TARGET` is `@everyone` and channel permissions allow `@everyone` mentions.
   - **In Full Bot mode**: Verify the bot has **Mention `@everyone`, `@here`, and All Roles** enabled in both Server Roles and Channel Permissions.
 - **GitHub Actions workflow skipped with a missing secrets warning**:
-  - Add `DISCORD_WEBHOOK_URL` and your X key (`TWITTERAPI_IO_KEY`, `X_BEARER_TOKEN`, or `X_RSS_URL`) at **Settings -> Secrets and variables -> Actions**.
+  - Add `DISCORD_WEBHOOK_URL` at **Settings -> Secrets and variables -> Actions**. No X API key is needed when using the default `free_rss` provider.
 - **No alert appeared for a reply or repost**:
   - By default `INCLUDE_REPLIES=false` and `INCLUDE_RETWEETS=false`.

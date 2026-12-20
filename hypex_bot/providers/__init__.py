@@ -43,10 +43,17 @@ def create_provider(
     client: httpx.AsyncClient,
 ) -> XProvider:
     """Instantiate the configured X data provider."""
+    from hypex_bot.providers.free_rss import FreeRssProvider
     from hypex_bot.providers.rss import RssProvider
     from hypex_bot.providers.twitterapi_io import TwitterApiIoProvider
     from hypex_bot.providers.x_api import OfficialXApiProvider
 
+    if settings.x_provider == "free_rss":
+        return FreeRssProvider(
+            client=client,
+            mirrors=settings.x_rss_mirrors,
+            custom_rss_url=settings.x_rss_url,
+        )
     if settings.x_provider == "twitterapi_io":
         assert settings.twitterapi_io_key is not None
         return TwitterApiIoProvider(api_key=settings.twitterapi_io_key, client=client)

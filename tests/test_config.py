@@ -7,10 +7,35 @@ import pytest
 from hypex_bot.config import Settings
 
 
-def test_from_env_twitterapi_io_defaults() -> None:
+def test_from_env_free_rss_defaults_and_mirrors() -> None:
     settings = Settings.from_env(
         {
             "DISCORD_TOKEN": "discord-secret",
+            "X_USERNAME": "@HYPEX",
+            "X_RSS_MIRRORS": "https://mirror1.example.com, https://mirror2.example.com\n",
+        }
+    )
+    assert settings.discord_token == "discord-secret"
+    assert settings.x_username == "HYPEX"
+    assert settings.x_provider == "free_rss"
+    assert settings.x_rss_mirrors == (
+        "https://mirror1.example.com",
+        "https://mirror2.example.com",
+    )
+    assert settings.poll_interval_seconds == 60
+    assert settings.ping_target == "@everyone"
+    assert settings.include_replies is False
+    assert settings.include_retweets is False
+    assert settings.use_fxtwitter_for_video is True
+    assert settings.max_posts_per_poll == 5
+    assert settings.state_file == Path("data/state.json")
+
+
+def test_from_env_twitterapi_io_explicit() -> None:
+    settings = Settings.from_env(
+        {
+            "DISCORD_TOKEN": "discord-secret",
+            "X_PROVIDER": "twitterapi_io",
             "TWITTERAPI_IO_KEY": "tapio-secret",
             "X_USERNAME": "@HYPEX",
         }

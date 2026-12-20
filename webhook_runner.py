@@ -256,11 +256,11 @@ async def run_once(
             if not result.posts_to_send:
                 logger.info("No new posts for @%s.", settings.x_username)
             return 0
-    except (ProviderAuthError, WebhookDeliveryError) as exc:
+    except ProviderAuthError as exc:
         _emit_github_annotation("error", str(exc), source)
         logger.error("%s", exc)
         return 1
-    except (RateLimitError, ProviderError) as exc:
+    except (RateLimitError, ProviderError, WebhookDeliveryError) as exc:
         is_routine_gha_poll = (
             not test_mode
             and not latest_mode

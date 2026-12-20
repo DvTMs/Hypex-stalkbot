@@ -169,24 +169,36 @@ async def test_send_webhook_notification_success_429_retry_and_error() -> None:
 
 
 def test_webhook_config_autodetect_and_missing_secrets() -> None:
-    assert detect_provider_from_env({"TWITTERAPI_IO_KEY": "k"}) == "twitterapi_io"
+    assert detect_provider_from_env({}) == "free_rss"
+    assert detect_provider_from_env({"TWITTERAPI_IO_KEY": "k"}) == "free_rss"
+    assert (
+        detect_provider_from_env({"X_PROVIDER": "twitterapi_io", "TWITTERAPI_IO_KEY": "k"})
+        == "twitterapi_io"
+    )
     assert detect_provider_from_env({"X_BEARER_TOKEN": "b"}) == "x_api"
     assert detect_provider_from_env({"X_RSS_URL": "https://rss.example/feed"}) == "rss"
-    assert detect_provider_from_env({}) is None
 
-    assert missing_webhook_secrets({}) == [
-        "DISCORD_WEBHOOK_URL",
-        "TWITTERAPI_IO_KEY (or X_BEARER_TOKEN / X_RSS_URL)",
-    ]
-    assert missing_webhook_secrets({"DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK}) == [
-        "TWITTERAPI_IO_KEY (or X_BEARER_TOKEN / X_RSS_URL)"
-    ]
+    assert missing_webhook_secrets({}) == ["DISCORD_WEBHOOK_URL"]
+    assert missing_webhook_secrets({"DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK}) == []
+    assert missing_webhook_secrets(
+        {"DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK, "X_PROVIDER": "twitterapi_io"}
+    ) == ["TWITTERAPI_IO_KEY"]
     assert (
         missing_webhook_secrets(
-            {"DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK, "TWITTERAPI_IO_KEY": "k"}
+            {
+                "DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK,
+                "X_PROVIDER": "twitterapi_io",
+                "TWITTERAPI_IO_KEY": "k",
+            }
         )
         == []
     )
+
+    cfg_default = WebhookConfig.from_env({"DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK})
+    assert cfg_default.settings.x_provider == "free_rss"
+    assert cfg_default.settings.discord_token == ""
+    assert cfg_default.webhook_username == "HYPEX Alerts"
+    assert cfg_default.webhook_avatar_url == DEFAULT_WEBHOOK_AVATAR_URL
 
     cfg = WebhookConfig.from_env(
         {
@@ -202,7 +214,6 @@ def test_webhook_config_autodetect_and_missing_secrets() -> None:
     cfg_none = WebhookConfig.from_env(
         {
             "DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK,
-            "TWITTERAPI_IO_KEY": "k",
             "WEBHOOK_AVATAR_URL": "none",
         }
     )
@@ -211,7 +222,6 @@ def test_webhook_config_autodetect_and_missing_secrets() -> None:
     cfg_custom = WebhookConfig.from_env(
         {
             "DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK,
-            "TWITTERAPI_IO_KEY": "k",
             "WEBHOOK_AVATAR_URL": "https://cdn.example.com/custom.jpg",
         }
     )
@@ -325,6 +335,7 @@ async def test_webhook_runner_latest_mode_and_full_lifecycle(tmp_path: Path) -> 
 
     env = {
         "DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK,
+        "X_PROVIDER": "twitterapi_io",
         "TWITTERAPI_IO_KEY": "tapio-key",
         "PING_TARGET": "@everyone",
         "STATE_FILE": str(state_path),
@@ -441,6 +452,7 @@ async def test_webhook_runner_soft_warns_transient_errors_only_on_routine_gha_po
 
     base_env = {
         "DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK,
+        "X_PROVIDER": "twitterapi_io",
         "TWITTERAPI_IO_KEY": "tapio-key",
         "STATE_FILE": str(state_path),
     }
@@ -483,3 +495,47 @@ async def test_webhook_runner_soft_warns_transient_errors_only_on_routine_gha_po
             client=client,
         )
         assert rc_401 == 1
+
+    def _make_webhook_handler(discord_status: int):
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.host == "api.twitterapi.io":
+                return httpx.Response(
+                    200,
+                    json={
+                        "tweets": [
+                            {
+                                "id": "5001",
+                                "url": "https://x.com/HYPEX/status/5001",
+                                "text": "New leak!",
+                                "createdAt": "Sun Dec 20 00:05:00 +0000 2026",
+                                "author": {"userName": "HYPEX", "name": "HYPEX"},
+                            }
+                        ]
+                    },
+                )
+            if request.url.host == "discord.com":
+                return httpx.Response(discord_status, text="Webhook error")
+            return httpx.Response(404)
+
+        return handler
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(_make_webhook_handler(503))
+    ) as c503:
+        rc_wh_503 = await run_once(
+            {**base_env, "GITHUB_ACTIONS": "true"},
+            client=c503,
+        )
+        assert rc_wh_503 == 0
+        saved = json.loads(state_path.read_text(encoding="utf-8"))
+        assert saved["last_poll_unix"] == 1765782000
+        assert "5001" not in saved["seen_ids"]
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(_make_webhook_handler(404))
+    ) as c404:
+        rc_wh_404 = await run_once(
+            {**base_env, "GITHUB_ACTIONS": "true"},
+            client=c404,
+        )
+        assert rc_wh_404 == 1

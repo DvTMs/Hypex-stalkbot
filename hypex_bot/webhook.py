@@ -32,6 +32,10 @@ _RETRYABLE_WEBHOOK_STATUSES = frozenset({500, 502, 503, 504})
 class WebhookDeliveryError(Exception):
     """Raised when delivering a message to a Discord webhook fails."""
 
+    def __init__(self, message: str, *, transient: bool = False) -> None:
+        super().__init__(message)
+        self.transient = transient
+
 
 def build_webhook_allowed_mentions(ping_target: str) -> dict[str, list[str]]:
     """Build strict Discord webhook allowed_mentions JSON matching the ping target."""
@@ -191,11 +195,13 @@ async def send_webhook_notification(
                 await asyncio.sleep(min(2.0, max_retry_wait))
                 continue
             raise WebhookDeliveryError(
-                f"Discord webhook network error: {type(exc).__name__}"
+                f"Discord webhook network error: {type(exc).__name__}",
+                transient=True,
             ) from exc
         except httpx.HTTPError as exc:
             raise WebhookDeliveryError(
-                f"Discord webhook network error: {type(exc).__name__}"
+                f"Discord webhook network error: {type(exc).__name__}",
+                transient=True,
             ) from exc
 
         if 200 <= response.status_code < 300:
@@ -211,6 +217,8 @@ async def send_webhook_notification(
             await asyncio.sleep(min(2.0, max_retry_wait))
             continue
 
+        is_transient = response.status_code == 429 or response.status_code >= 500
         raise WebhookDeliveryError(
-            f"Discord webhook delivery failed (HTTP {response.status_code}): {response.text[:200]}"
+            f"Discord webhook delivery failed (HTTP {response.status_code}): {response.text[:200]}",
+            transient=is_transient,
         )

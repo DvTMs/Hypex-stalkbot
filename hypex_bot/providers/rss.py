@@ -13,7 +13,10 @@ from hypex_bot.providers import XProvider
 
 _STATUS_ID_RE = re.compile(r"/status/(\d+)")
 _IMG_SRC_RE = re.compile(r'<img[^>]+src=["\']([^"\']+)["\']', re.IGNORECASE)
-_VIDEO_RE = re.compile(r"<video\b|\.mp4\b|\.m3u8\b", re.IGNORECASE)
+_VIDEO_RE = re.compile(
+    r"<video\b|\.mp4\b|\.m3u8\b|video_thumb|ext_tw_video|amplify_video|tweet_video",
+    re.IGNORECASE,
+)
 _BR_P_RE = re.compile(r"<(?:br|/?p)\b[^>]*>", re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
 

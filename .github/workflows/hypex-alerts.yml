@@ -61,7 +61,8 @@ jobs:
           X_RSS_URL: ${{ secrets.X_RSS_URL }}
           X_USERNAME: ${{ vars.X_USERNAME || 'HYPEX' }}
           X_USER_ID: ${{ vars.X_USER_ID }}
-          X_PROVIDER: ${{ vars.X_PROVIDER }}
+          X_PROVIDER: ${{ vars.X_PROVIDER || 'free_rss' }}
+          X_RSS_MIRRORS: ${{ vars.X_RSS_MIRRORS }}
           PING_TARGET: ${{ vars.PING_TARGET || '@everyone' }}
           INCLUDE_REPLIES: ${{ vars.INCLUDE_REPLIES || 'false' }}
           INCLUDE_RETWEETS: ${{ vars.INCLUDE_RETWEETS || 'false' }}

@@ -533,3 +533,192 @@ async def test_twitterapi_io_retries_429_without_retry_after_and_marks_402_perma
             await p3.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
         assert exc_402.value.transient is False
         assert credits_attempts == 1
+
+
+async def test_free_rss_failover_enrichment_and_fxtwitter_fallback() -> None:
+    from hypex_bot.providers.free_rss import FreeRssProvider
+
+    rss_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0">
+      <channel>
+        <title>HYPEX / @HYPEX</title>
+        <item>
+          <title>New Fortnite leak!</title>
+          <link>https://m3.example.com/HYPEX/status/9002#m</link>
+          <guid>9002</guid>
+          <pubDate>Sun, 20 Dec 2026 00:10:00 GMT</pubDate>
+          <description><![CDATA[<p>Truncated RSS text...</p>]]></description>
+        </item>
+        <item>
+          <title>Older video post</title>
+          <link>https://m3.example.com/HYPEX/status/9001#m</link>
+          <guid>9001</guid>
+          <pubDate>Sun, 20 Dec 2026 00:05:00 GMT</pubDate>
+          <description><![CDATA[
+            <img src="https://pbs.twimg.com/ext_tw_video_thumb/abc.jpg" />
+          ]]></description>
+        </item>
+      </channel>
+    </rss>"""
+
+    seen_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_urls.append(str(request.url))
+        if request.url.host == "m1.example.com":
+            return httpx.Response(502, text="Bad Gateway")
+        if request.url.host == "m2.example.com":
+            return httpx.Response(200, text="<!doctype html><html><body>Bot check</body></html>")
+        if request.url.host == "m3.example.com":
+            return httpx.Response(200, text="<rss><channel></channel></rss>")
+        if request.url.host == "m4.example.com":
+            return httpx.Response(200, text=rss_xml)
+        if request.url.host == "api.fxtwitter.com":
+            return httpx.Response(
+                200,
+                json={
+                    "code": 200,
+                    "tweet": {
+                        "id": "9002",
+                        "url": "https://x.com/HYPEX/status/9002",
+                        "text": "Full expanded Fortnite leak text!",
+                        "created_timestamp": 1797725400,
+                        "replying_to_status": None,
+                        "author": {
+                            "screen_name": "HYPEX",
+                            "name": "HYPEX",
+                            "avatar_url": "https://pbs.twimg.com/avatar.jpg",
+                        },
+                        "media": {
+                            "photos": [
+                                {"type": "photo", "url": "https://pbs.twimg.com/full1.png"},
+                                {"type": "photo", "url": "https://pbs.twimg.com/full2.png"},
+                            ],
+                            "all": [
+                                {"type": "photo", "url": "https://pbs.twimg.com/full1.png"},
+                                {"type": "photo", "url": "https://pbs.twimg.com/full2.png"},
+                                {"type": "video", "url": "https://video.twimg.com/clip.mp4"},
+                            ],
+                        },
+                        "quote": {
+                            "id": "8999",
+                            "text": "Original teaser",
+                            "author": {"screen_name": "Fortnite"},
+                        },
+                    },
+                },
+            )
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = FreeRssProvider(
+            client=client,
+            mirrors=(
+                "https://m1.example.com",
+                "https://m2.example.com",
+                "https://m3.example.com",
+                "https://m4.example.com",
+            ),
+            shuffle_mirrors=False,
+            discover_mirrors=False,
+        )
+        posts = await provider.fetch_since(
+            "HYPEX",
+            since_id="9001",
+            since_unix=None,
+            include_replies=False,
+            include_retweets=False,
+        )
+
+    assert len(posts) == 2
+    enriched = next(p for p in posts if p.id == "9002")
+    older = next(p for p in posts if p.id == "9001")
+    assert enriched.text == "Full expanded Fortnite leak text!"
+    assert enriched.author_avatar == "https://pbs.twimg.com/avatar.jpg"
+    assert enriched.media_urls == (
+        "https://pbs.twimg.com/full1.png",
+        "https://pbs.twimg.com/full2.png",
+    )
+    assert enriched.has_video is True
+    assert enriched.is_quote is True
+    assert enriched.quoted_text == "Original teaser"
+    assert enriched.quoted_url == "https://x.com/Fortnite/status/8999"
+    assert older.has_video is True
+    assert "https://api.fxtwitter.com/HYPEX/status/9002" in seen_urls
+    assert "https://api.fxtwitter.com/HYPEX/status/9001" not in seen_urls
+
+    # Graceful fallback when FxTwitter fails
+    def fx_fail_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "m4.example.com":
+            return httpx.Response(200, text=rss_xml)
+        if request.url.host == "api.fxtwitter.com":
+            raise httpx.ReadTimeout("")
+        return httpx.Response(503)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(fx_fail_handler)) as client:
+        provider = FreeRssProvider(
+            client=client,
+            mirrors=("https://m4.example.com",),
+            shuffle_mirrors=False,
+            discover_mirrors=False,
+        )
+        latest = await provider.fetch_latest(
+            "HYPEX", include_replies=False, include_retweets=False
+        )
+    assert latest[0].id == "9002"
+    assert latest[0].text == "Truncated RSS text..."
+
+
+async def test_free_rss_discovery_fallback_and_all_mirrors_down() -> None:
+    from hypex_bot.providers.free_rss import FreeRssProvider
+
+    rss_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><item>
+      <title>Discovered post</title>
+      <link>https://fresh.example.org/HYPEX/status/9500</link>
+      <guid>9500</guid>
+      <pubDate>Sun, 20 Dec 2026 00:20:00 GMT</pubDate>
+      <description><![CDATA[<p>Fresh mirror worked</p>]]></description>
+    </item></channel></rss>"""
+
+    def discover_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "dead.example.com":
+            return httpx.Response(502)
+        if request.url.host == "status.example.net":
+            return httpx.Response(
+                200,
+                text='<a href="https://status.d420.net/">self</a> '
+                '<a href="https://fresh.example.org/">fresh</a>',
+            )
+        if request.url.host == "fresh.example.org":
+            return httpx.Response(200, text=rss_xml)
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(discover_handler)) as client:
+        provider = FreeRssProvider(
+            client=client,
+            mirrors=("https://dead.example.com",),
+            status_url="https://status.example.net/",
+            enrich_with_fxtwitter=False,
+            shuffle_mirrors=False,
+            discover_mirrors=True,
+        )
+        posts = await provider.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
+    assert [p.id for p in posts] == ["9500"]
+    assert posts[0].text == "Fresh mirror worked"
+
+    def all_dead_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(all_dead_handler)) as client:
+        provider = FreeRssProvider(
+            client=client,
+            mirrors=("https://dead1.example.com", "https://dead2.example.com"),
+            status_url="https://status.example.net/",
+            enrich_with_fxtwitter=False,
+            shuffle_mirrors=False,
+            discover_mirrors=True,
+        )
+        with pytest.raises(ProviderError, match="All free RSS mirrors failed") as exc_info:
+            await provider.fetch_latest("HYPEX", include_replies=False, include_retweets=False)
+        assert exc_info.value.transient is True

@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-VALID_PROVIDERS = frozenset({"twitterapi_io", "x_api", "rss"})
+VALID_PROVIDERS = frozenset({"free_rss", "twitterapi_io", "x_api", "rss"})
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 
@@ -46,6 +46,18 @@ def _optional_str(raw: str | None) -> str | None:
     return stripped if stripped else None
 
 
+def _parse_mirrors(raw: str | None) -> tuple[str, ...]:
+    if raw is None or not raw.strip():
+        return ()
+    parts: list[str] = []
+    for line in raw.splitlines():
+        for item in line.split(","):
+            cleaned = item.strip()
+            if cleaned:
+                parts.append(cleaned)
+    return tuple(parts)
+
+
 @dataclass(frozen=True)
 class Settings:
     """Application settings loaded from environment variables."""
@@ -55,10 +67,11 @@ class Settings:
     discord_guild_id: int | None = None
     x_username: str = "HYPEX"
     x_user_id: str | None = None
-    x_provider: str = "twitterapi_io"
+    x_provider: str = "free_rss"
     twitterapi_io_key: str | None = None
     x_bearer_token: str | None = None
     x_rss_url: str | None = None
+    x_rss_mirrors: tuple[str, ...] = ()
     poll_interval_seconds: int = 60
     ping_target: str = "@everyone"
     include_replies: bool = False
@@ -120,6 +133,7 @@ class Settings:
         twitterapi_io_key = _optional_str(source.get("TWITTERAPI_IO_KEY"))
         x_bearer_token = _optional_str(source.get("X_BEARER_TOKEN"))
         x_rss_url = _optional_str(source.get("X_RSS_URL"))
+        x_rss_mirrors = _parse_mirrors(source.get("X_RSS_MIRRORS"))
 
         poll_interval_seconds = _parse_int(
             source.get("POLL_INTERVAL_SECONDS"), default=60, name="POLL_INTERVAL_SECONDS"
@@ -156,6 +170,7 @@ class Settings:
             twitterapi_io_key=twitterapi_io_key,
             x_bearer_token=x_bearer_token,
             x_rss_url=x_rss_url,
+            x_rss_mirrors=x_rss_mirrors,
             poll_interval_seconds=poll_interval_seconds,
             ping_target=ping_target,
             include_replies=include_replies,
@@ -171,7 +186,7 @@ class Settings:
         """Load and validate Settings from an environment mapping."""
         source = os.environ if env is None else env
         discord_token = (source.get("DISCORD_TOKEN") or "").strip()
-        x_provider = (_optional_str(source.get("X_PROVIDER")) or "twitterapi_io").lower()
+        x_provider = (_optional_str(source.get("X_PROVIDER")) or "free_rss").lower()
         settings = cls._build_from_env(
             source,
             discord_token=discord_token,
@@ -182,17 +197,15 @@ class Settings:
 
 
 def detect_provider_from_env(env: Mapping[str, str]) -> str | None:
-    """Return explicit X_PROVIDER or infer it from whichever provider credential is set."""
+    """Return explicit X_PROVIDER or pick an active provider (defaulting to keyless free_rss)."""
     explicit = _optional_str(env.get("X_PROVIDER"))
     if explicit is not None:
         return explicit.lower()
-    if _optional_str(env.get("TWITTERAPI_IO_KEY")):
-        return "twitterapi_io"
     if _optional_str(env.get("X_BEARER_TOKEN")):
         return "x_api"
     if _optional_str(env.get("X_RSS_URL")):
         return "rss"
-    return None
+    return "free_rss"
 
 
 def missing_webhook_secrets(env: Mapping[str, str]) -> list[str]:
@@ -202,9 +215,7 @@ def missing_webhook_secrets(env: Mapping[str, str]) -> list[str]:
         missing.append("DISCORD_WEBHOOK_URL")
 
     provider = detect_provider_from_env(env)
-    if provider is None:
-        missing.append("TWITTERAPI_IO_KEY (or X_BEARER_TOKEN / X_RSS_URL)")
-    elif provider == "twitterapi_io" and not _optional_str(env.get("TWITTERAPI_IO_KEY")):
+    if provider == "twitterapi_io" and not _optional_str(env.get("TWITTERAPI_IO_KEY")):
         missing.append("TWITTERAPI_IO_KEY")
     elif provider == "x_api" and not _optional_str(env.get("X_BEARER_TOKEN")):
         missing.append("X_BEARER_TOKEN")
