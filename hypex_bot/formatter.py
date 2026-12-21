@@ -38,9 +38,15 @@ def build_allowed_mentions(ping_target: str) -> discord.AllowedMentions:
     if normalized in {"@everyone", "@here"}:
         return discord.AllowedMentions(everyone=True, users=False, roles=False)
     if ROLE_MENTION_RE.fullmatch(normalized):
-        return discord.AllowedMentions(everyone=False, users=False, roles=True)
+        role_id = int(normalized[3:-1])
+        return discord.AllowedMentions(
+            everyone=False, users=False, roles=[discord.Object(id=role_id)]
+        )
     if USER_MENTION_RE.fullmatch(normalized):
-        return discord.AllowedMentions(everyone=False, users=True, roles=False)
+        user_id = int(normalized[2:-1].lstrip("!"))
+        return discord.AllowedMentions(
+            everyone=False, users=[discord.Object(id=user_id)], roles=False
+        )
     return discord.AllowedMentions.none()
 
 

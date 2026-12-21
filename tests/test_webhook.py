@@ -88,7 +88,7 @@ def test_build_webhook_payload_mentions_content_gallery_and_quoted_text() -> Non
 
     role_payload = build_webhook_payload(post, "987654321")
     assert role_payload["content"].startswith("<@&987654321> **@HYPEX**")
-    assert role_payload["allowed_mentions"] == {"parse": ["roles"]}
+    assert role_payload["allowed_mentions"] == {"parse": [], "roles": ["987654321"]}
 
     silent_payload = build_webhook_payload(post, "none")
     assert silent_payload["content"].startswith("**@HYPEX**")
@@ -277,16 +277,29 @@ async def test_webhook_runner_missing_secrets_and_test_mode(tmp_path: Path) -> N
             test_ping=True,
             client=client,
         )
+        rc_role_ping = await run_once(
+            {
+                "DISCORD_WEBHOOK_URL": _FAKE_WEBHOOK,
+                "PING_TARGET": "987654321",
+                "STATE_FILE": str(state_path),
+            },
+            test_mode=True,
+            ping_enabled=True,
+            client=client,
+        )
 
     assert rc_silent == 0
     assert rc_ping == 0
     assert rc_standalone_test_ping == 0
+    assert rc_role_ping == 0
     assert not state_path.exists()
-    assert len(captured) == 3
+    assert len(captured) == 4
     assert captured[0]["allowed_mentions"] == {"parse": []}
     assert captured[1]["allowed_mentions"] == {"parse": ["everyone"]}
     assert str(captured[1]["content"]).startswith("@everyone ")
     assert captured[2]["allowed_mentions"] == {"parse": ["everyone"]}
+    assert captured[3]["allowed_mentions"] == {"parse": [], "roles": ["987654321"]}
+    assert str(captured[3]["content"]).startswith("<@&987654321> ")
 
 
 async def test_webhook_runner_latest_mode_and_full_lifecycle(tmp_path: Path) -> None:

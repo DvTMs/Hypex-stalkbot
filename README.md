@@ -57,7 +57,7 @@ This repository already includes [`.github/workflows/hypex-alerts.yml`](.github/
 
 ### Optional GitHub Repository Variables
 Under **Settings -> Secrets and variables -> Actions -> Variables**, you can optionally customize:
-- `PING_TARGET`: default `@everyone` (supports `@here`, `<@&ROLE_ID>`, `ROLE_ID`, or `none`)
+- `PING_TARGET`: default `none` — set to a Discord **Role ID** (enable **Settings → Advanced → Developer Mode**, right-click the role in **Server Settings → Roles**, and click **Copy Role ID**). Also accepts `<@&ROLE_ID>`, `@everyone`, `@here`, or `none`.
 - `X_USERNAME`: default `HYPEX`
 - `X_PROVIDER`: default `free_rss`
 - `X_RSS_MIRRORS`: optional comma-separated custom mirror origins/RSS URLs for `free_rss`
@@ -116,7 +116,7 @@ docker compose up -d --build
 | --- | --- |
 | `/hypex status` | Show tracked account, provider, channel, ping target, filters, last seen post, and last error. |
 | `/hypex channel <channel>` | Set the Discord channel for alerts and check missing permissions. |
-| `/hypex ping <target>` | Set ping target: `@everyone`, `@here`, `<@&ROLE_ID>`, a role ID, or `none`. |
+| `/hypex ping [role] [target]` | Pick a Discord role (`role:@YourRole`) or pass a target (`ROLE_ID`, `<@&ROLE_ID>`, `@everyone`, `@here`, or `none`). |
 | `/hypex filters <replies> <retweets>` | Enable or disable alerts for replies and retweets/reposts. |
 | `/hypex pause` / `/hypex resume` | Pause or resume automatic polling. |
 | `/hypex check` | Force an immediate poll right now. |

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import discord
+
 from hypex_bot.formatter import (
     build_allowed_mentions,
     build_notification,
@@ -16,6 +18,8 @@ def test_ping_normalization_and_allowed_mentions() -> None:
     assert normalize_ping_target("@here") == "@here"
     assert normalize_ping_target("1234567890123") == "<@&1234567890123>"
     assert normalize_ping_target("<@&1234567890123>") == "<@&1234567890123>"
+    assert normalize_ping_target("@&1234567890123") == "<@&1234567890123>"
+    assert normalize_ping_target("`1234567890123`") == "<@&1234567890123>"
     assert normalize_ping_target("none") == ""
     assert normalize_ping_target("") == ""
 
@@ -26,7 +30,8 @@ def test_ping_normalization_and_allowed_mentions() -> None:
 
     role_mentions = build_allowed_mentions("1234567890123")
     assert role_mentions.everyone is False
-    assert role_mentions.roles is True
+    assert role_mentions.users is False
+    assert role_mentions.roles == [discord.Object(id=1234567890123)]
 
     no_mentions = build_allowed_mentions("none")
     assert no_mentions.everyone is False

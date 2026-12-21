@@ -15,10 +15,15 @@ on:
           - send_latest_post
           - send_test_alert
       ping_everyone:
-        description: "Ping @everyone (applies to send_latest_post and send_test_alert)"
+        description: "Enable ping for send_latest_post / send_test_alert (uses PING_TARGET role or ping_role_id)"
         type: boolean
         required: false
         default: true
+      ping_role_id:
+        description: "Optional Discord Role ID (or <@&ROLE_ID>, @everyone, none) to override PING_TARGET for this run"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -63,7 +68,7 @@ jobs:
           X_USER_ID: ${{ vars.X_USER_ID }}
           X_PROVIDER: ${{ vars.X_PROVIDER || 'free_rss' }}
           X_RSS_MIRRORS: ${{ vars.X_RSS_MIRRORS }}
-          PING_TARGET: ${{ vars.PING_TARGET || '@everyone' }}
+          PING_TARGET: ${{ inputs.ping_role_id || vars.PING_TARGET || 'none' }}
           INCLUDE_REPLIES: ${{ vars.INCLUDE_REPLIES || 'false' }}
           INCLUDE_RETWEETS: ${{ vars.INCLUDE_RETWEETS || 'false' }}
           USE_FXTWITTER_FOR_VIDEO: ${{ vars.USE_FXTWITTER_FOR_VIDEO || 'true' }}

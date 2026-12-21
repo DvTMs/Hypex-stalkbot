@@ -114,11 +114,30 @@ class HypexGroup(app_commands.Group):
 
     @app_commands.command(
         name="ping",
-        description="Set who to ping (@everyone, @here, a role ID, or none)",
+        description="Set a Discord role or target to ping for alerts",
     )
-    @app_commands.describe(target="Enter @everyone, @here, <@&ROLE_ID>, ROLE_ID, or none")
-    async def set_ping(self, interaction: discord.Interaction, target: str) -> None:
-        normalized = normalize_ping_target(target)
+    @app_commands.describe(
+        role="Pick a Discord role from your server to ping",
+        target="Or enter @everyone, @here, <@&ROLE_ID>, ROLE_ID, or none",
+    )
+    async def set_ping(
+        self,
+        interaction: discord.Interaction,
+        role: discord.Role | None = None,
+        target: str | None = None,
+    ) -> None:
+        if role is not None:
+            normalized = f"<@&{role.id}>"
+        elif target is not None:
+            normalized = normalize_ping_target(target)
+        else:
+            await interaction.response.send_message(
+                "Choose a `role` from the dropdown or pass `target` "
+                "(`ROLE_ID`, `<@&ROLE_ID>`, `@everyone`, `@here`, or `none`).",
+                ephemeral=True,
+            )
+            return
+
         self.bot.state.ping_target = normalized
         self.bot.state.save()
 
@@ -134,8 +153,9 @@ class HypexGroup(app_commands.Group):
             note = (
                 " Make sure the bot has the **Mention Everyone** permission in the alert channel."
             )
+        label = f"{role.mention} (`{role.id}`)" if role is not None else f"`{normalized}`"
         await interaction.response.send_message(
-            f"Ping target updated to `{normalized}`.{note}",
+            f"Ping target updated to {label}.{note}",
             ephemeral=True,
         )
 

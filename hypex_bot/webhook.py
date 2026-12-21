@@ -43,9 +43,9 @@ def build_webhook_allowed_mentions(ping_target: str) -> dict[str, list[str]]:
     if normalized in {"@everyone", "@here"}:
         return {"parse": ["everyone"]}
     if ROLE_MENTION_RE.fullmatch(normalized):
-        return {"parse": ["roles"]}
+        return {"parse": [], "roles": [normalized[3:-1]]}
     if USER_MENTION_RE.fullmatch(normalized):
-        return {"parse": ["users"]}
+        return {"parse": [], "users": [normalized[2:-1].lstrip("!")]}
     return {"parse": []}
 
 

@@ -32,7 +32,7 @@ def normalize_ping_target(raw: str | None) -> str:
     """Normalize ping target configuration into a valid Discord mention or empty string."""
     if raw is None:
         return ""
-    cleaned = raw.strip()
+    cleaned = raw.strip().strip("`\"'")
     if not cleaned:
         return ""
     lowered = cleaned.lower()
@@ -44,6 +44,8 @@ def normalize_ping_target(raw: str | None) -> str:
         return "@here"
     if cleaned.isdigit():
         return f"<@&{cleaned}>"
+    if cleaned.startswith("@&") and cleaned[2:].isdigit():
+        return f"<@&{cleaned[2:]}>"
     return cleaned
 
 
