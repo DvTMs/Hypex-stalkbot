@@ -1,6 +1,6 @@
 # Hypex-stalkbot
 
-A Discord alert bot that monitors **[@HYPEX](https://x.com/HYPEX)** on X (Twitter) and automatically pings `@everyone` (or a role you choose) whenever HYPEX posts.
+A Discord alert bot that monitors **[@HYPEX](https://x.com/HYPEX)** on X (Twitter) and automatically pings a Discord role you choose (or `@everyone`) whenever HYPEX posts.
 
 Supports **two deployment modes**:
 1. **Free 24/7 GitHub Actions + Discord Webhook** *(Recommended — zero PC/server required, checks every ~15 minutes)*
@@ -10,7 +10,7 @@ Supports **two deployment modes**:
 
 ## Features
 
-- **Real `@everyone` Pings**: Sends explicit `allowed_mentions` (`{"parse": ["everyone"]}` for webhooks / `AllowedMentions(everyone=True)` for the bot) so `@everyone` triggers notifications instead of rendering as plain text.
+- **Real Role & `@everyone` Pings**: Sends explicit `allowed_mentions` (`{"parse": [], "roles": ["ROLE_ID"]}` for single-role webhook pings / `AllowedMentions(roles=[...])` for the bot, plus `@everyone` support) so mentions trigger real notifications instead of rendering as plain text.
 - **No Historical Spam**: Silently seeds recent posts on first run and only alerts on brand-new posts going forward.
 - **Rich Embeds + Native Video Playback**: Displays post text, images, timestamps, and quoted post links; video posts automatically unfurl via `fxtwitter.com` so videos play directly in Discord.
 - **Crash-Safe Deduplication**: Tracks seen Snowflake post IDs atomically in `data/state.json` (and persists across GitHub Actions runs via cache).
@@ -43,21 +43,26 @@ This repository already includes [`.github/workflows/hypex-alerts.yml`](.github/
 3. Name it `HYPEX Alerts` (optional) and click **Copy Webhook URL**.
    - Keep this URL secret! Never paste it publicly.
 
-### Step 2: Add the Webhook Secret on GitHub
+### Step 2: Add the Webhook Secret (and Ping Role) on GitHub
 1. Open **[Repository Actions Secrets](https://github.com/DvTMs/Hypex-stalkbot/settings/secrets/actions)**.
 2. Click **New repository secret** and add:
    - Name: `DISCORD_WEBHOOK_URL` -> Value: *(the Discord Webhook URL from Step 1)*
 3. **No X API key is required!** *(Only add `X_BEARER_TOKEN` or `X_RSS_URL` if you want to override `free_rss`.)*
+4. Open **[Repository Actions Variables](https://github.com/DvTMs/Hypex-stalkbot/settings/variables/actions)**, click **New repository variable**, and set:
+   - Name: `PING_TARGET` -> Value: *(your Discord Role ID)*
+
+> [!TIP]
+> Name your Discord alert role something simple and easy to recognize, like **`Hypex-ping`**, so server members can easily opt in or mute it. To copy its ID, enable **Settings → Advanced → Developer Mode**, right-click the role in **Server Settings → Roles**, and click **Copy Role ID**. Renaming the role later will not change its Role ID.
 
 ### Step 3: Test Immediately
 1. Open the **[Actions tab](https://github.com/DvTMs/Hypex-stalkbot/actions)** on GitHub.
 2. Click **HYPEX X Alerts** in the left sidebar.
-3. Click **Run workflow**, choose **`send_latest_post`** (or **`send_test_alert`**) in the **Action to run** dropdown, leave **`Ping @everyone`** checked, and click the green **Run workflow** button.
-4. Your Discord channel will immediately receive the alert with the post content and an `@everyone` ping! After that, GitHub Actions (or `cron-job.org` calling `workflow_dispatch`) checks `@HYPEX` every ~15 minutes and pings `@everyone` whenever HYPEX posts something new.
+3. Click **Run workflow**, choose **`send_latest_post`** (or **`send_test_alert`**) in the **Action to run** dropdown, leave **`Enable ping for send_latest_post / send_test_alert`** checked (optionally fill **`ping_role_id`** to override `PING_TARGET` for this run), and click the green **Run workflow** button.
+4. Your Discord channel will immediately receive the alert with the post content and a ping for your configured role (e.g., `@Hypex-ping`)! After that, GitHub Actions (or `cron-job.org` calling `workflow_dispatch`) checks `@HYPEX` every ~15 minutes and pings your configured role whenever HYPEX posts something new.
 
 ### Optional GitHub Repository Variables
 Under **Settings -> Secrets and variables -> Actions -> Variables**, you can optionally customize:
-- `PING_TARGET`: default `none` — set to a Discord **Role ID** (enable **Settings → Advanced → Developer Mode**, right-click the role in **Server Settings → Roles**, and click **Copy Role ID**). Also accepts `<@&ROLE_ID>`, `@everyone`, `@here`, or `none`.
+- `PING_TARGET`: default `none` — set to a Discord **Role ID** (tip: name the role something easy like `Hypex-ping`). Also accepts `<@&ROLE_ID>`, `@everyone`, `@here`, or `none`.
 - `X_USERNAME`: default `HYPEX`
 - `X_PROVIDER`: default `free_rss`
 - `X_RSS_MIRRORS`: optional comma-separated custom mirror origins/RSS URLs for `free_rss`
@@ -126,9 +131,9 @@ docker compose up -d --build
 
 ## Troubleshooting
 
-- **`@everyone` shows up in the message but doesn't trigger a ping/notification sound**:
-  - **Discord Notification Settings**: Right-click your Discord server icon -> **Notification Settings** and make sure **"Suppress `@everyone` and `@here`"** is turned **OFF** (also check that the channel isn't muted and your status isn't Do Not Disturb).
-  - **In Webhook mode**: Make sure `PING_TARGET` is `@everyone` and channel permissions allow `@everyone` mentions.
+- **Role mention or `@everyone` shows up in the message but doesn't trigger a ping/notification sound**:
+  - **Discord Notification Settings**: Right-click your Discord server icon -> **Notification Settings** and make sure **"Suppress All Role `@mentions`"** (for role pings) and/or **"Suppress `@everyone` and `@here`"** (for `@everyone`) are turned **OFF**. Also verify you have the role assigned, the channel isn't muted, and your status isn't Do Not Disturb.
+  - **In Webhook mode**: Make sure `PING_TARGET` is set to the numeric Role ID (or `<@&ROLE_ID>`, `@everyone`, or `@here`), and channel permissions allow mentions if using `@everyone`.
   - **In Full Bot mode**: Verify the bot has **Mention `@everyone`, `@here`, and All Roles** enabled in both Server Roles and Channel Permissions.
 - **GitHub Actions workflow skipped with a missing secrets warning**:
   - Add `DISCORD_WEBHOOK_URL` at **Settings -> Secrets and variables -> Actions**. No X API key is needed when using the default `free_rss` provider.
